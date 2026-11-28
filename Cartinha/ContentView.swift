@@ -2,7 +2,7 @@ import SwiftUI
 import MapKit
 import UIKit
 
-private enum CartinhaColor {
+enum CartinhaColor {
     static let emerald = Color(red: 16/255, green: 185/255, blue: 129/255)
     static let deepGreen = Color(red: 5/255, green: 150/255, blue: 105/255)
     static let ink = Color(red: 17/255, green: 24/255, blue: 39/255)
