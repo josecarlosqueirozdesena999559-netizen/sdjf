@@ -28,10 +28,22 @@ workflows:
           xcode-project use-profiles
       - name: Set version and build number
         script: |
+          set -euo pipefail
           cd "$CM_BUILD_DIR"
-          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID")
+          LATEST_BUILD_NUMBER=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          if ! [[ "$LATEST_BUILD_NUMBER" =~ ^[0-9]+$ ]]; then LATEST_BUILD_NUMBER=0; fi
+          if [[ "${BUILD_NUMBER:-}" =~ ^[0-9]+$ ]]; then
+            RESERVED_BUILD_NUMBER=$((225 + BUILD_NUMBER + 1))
+          else
+            RESERVED_BUILD_NUMBER=226
+          fi
+          NEXT_BUILD_NUMBER=$((LATEST_BUILD_NUMBER + 1))
+          if (( NEXT_BUILD_NUMBER < RESERVED_BUILD_NUMBER )); then
+            NEXT_BUILD_NUMBER=$RESERVED_BUILD_NUMBER
+          fi
+          echo "Using iOS build number $NEXT_BUILD_NUMBER"
           agvtool new-marketing-version 1.0.42
-          agvtool new-version -all $((LATEST_BUILD_NUMBER + 1))
+          agvtool new-version -all "$NEXT_BUILD_NUMBER"
       - name: Build IPA
         script: |
           xcode-project build-ipa \
