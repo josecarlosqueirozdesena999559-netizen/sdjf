@@ -1,5 +1,16 @@
-*.xcodeproj
-.DS_Store
-build/
-DerivedData/
-xcuserdata/
+.env
+.env.*
+!.env.example
+backend/node_modules/
+backend/dist/
+*.log
+
+# Preserve local files from the previous app without publishing them
+SistemaSaude/
+Resources/
+TrilhaGO/
+assets/
+scripts/
+supabase/
+web/
+project.yml
