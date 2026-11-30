@@ -16,17 +16,15 @@ targets:
       - path: Models
       - path: ViewModels
       - path: Views
-      - path: Components
       - path: DesignSystem
-      - path: Services
       - path: Resources
         excludes:
           - "Info.plist"
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: "Juntô"
-        CFBundleName: "Juntô"
+        CFBundleDisplayName: "EntregasLeve"
+        CFBundleName: "EntregasLeve"
         CFBundleDevelopmentRegion: "pt-BR"
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
@@ -57,8 +55,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.achou.com
-        CURRENT_PROJECT_VERSION: 230
-        MARKETING_VERSION: "1.0.44"
+        CURRENT_PROJECT_VERSION: 231
+        MARKETING_VERSION: "1.0.45"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"

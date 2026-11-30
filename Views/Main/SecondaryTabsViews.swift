@@ -1,0 +1,237 @@
+import SwiftUI
+
+// MARK: - Aba Opções
+struct OptionsGridView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    private let items: [(title: String, subtitle: String, icon: String, tierId: String)] = [
+        ("Entrega Leve", "Até 10kg · Moto", "box.truck.fill", "leve_moto"),
+        ("Express", "Prioridade rápida", "shippingbox.fill", "leve_express"),
+        ("Pacotes", "Caixas e volumes", "cube.box.fill", "leve_bau"),
+        ("Agendar", "Escolha dia e hora", "calendar.badge.clock", "leve_moto"),
+        ("Documentos", "Envelopes lacrados", "doc.text.fill", "leve_moto"),
+        ("Mercados", "Compras e farmácias", "bag.fill", "leve_bau")
+    ]
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("Opções")
+                    .font(.el(28, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                    .padding(.top, 16)
+
+                Text("Escolha um serviço do EntregasLeve")
+                    .font(.el(14, weight: .regular))
+                    .foregroundColor(ELColors.muted)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(items, id: \.title) { item in
+                        Button {
+                            store.selectedTierId = item.tierId
+                            store.showPlanDeliverySheet = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: 24, weight: .medium))
+                                    .foregroundColor(ELColors.graphite900)
+                                    .frame(width: 46, height: 46)
+                                    .background(ELColors.surfaceSoft)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                                Text(item.title)
+                                    .font(.el(15, weight: .bold))
+                                    .foregroundColor(ELColors.ink)
+
+                                Text(item.subtitle)
+                                    .font(.el(12, weight: .regular))
+                                    .foregroundColor(ELColors.muted)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .background(ELColors.canvas)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(ELColors.line, lineWidth: 1))
+                        }
+                    }
+                }
+
+                Spacer().frame(height: 96)
+            }
+            .padding(.horizontal, 20)
+        }
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Aba Atividade
+struct ActivityHistoryView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Atividade")
+                    .font(.el(28, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                    .padding(.top, 16)
+
+                Text("Suas entregas recentes")
+                    .font(.el(14, weight: .medium))
+                    .foregroundColor(ELColors.muted)
+
+                VStack(spacing: 10) {
+                    ForEach(store.orders) { order in
+                        HStack(spacing: 14) {
+                            Image(systemName: "shippingbox.fill")
+                                .font(.system(size: 20))
+                                .foregroundColor(ELColors.graphite900)
+                                .frame(width: 48, height: 48)
+                                .background(ELColors.surfaceSoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(order.destinationTitle)
+                                    .font(.el(15, weight: .semibold))
+                                    .foregroundColor(ELColors.ink)
+                                    .lineLimit(1)
+                                Text("\(order.tierName) · \(order.dateText)")
+                                    .font(.el(12.5, weight: .regular))
+                                    .foregroundColor(ELColors.muted)
+                                Text(order.statusText)
+                                    .font(.el(11.5, weight: .semibold))
+                                    .foregroundColor(ELColors.success)
+                            }
+
+                            Spacer()
+
+                            Text(order.priceText)
+                                .font(.el(15, weight: .bold))
+                                .foregroundColor(ELColors.ink)
+                        }
+                        .padding(14)
+                        .background(ELColors.canvas)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(ELColors.line, lineWidth: 1))
+                    }
+                }
+
+                Spacer().frame(height: 96)
+            }
+            .padding(.horizontal, 20)
+        }
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Aba Conta
+struct AccountProfileView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    private var displayName: String {
+        let full = "\(store.firstName) \(store.lastName)".trimmingCharacters(in: .whitespaces)
+        return full.isEmpty ? "Cliente EntregasLeve" : full
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(displayName)
+                            .font(.el(24, weight: .bold))
+                            .foregroundColor(ELColors.ink)
+
+                        HStack(spacing: 4) {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 12))
+                                .foregroundColor(ELColors.graphite900)
+                            Text("5,00 · EntregasLeve")
+                                .font(.el(13, weight: .medium))
+                                .foregroundColor(ELColors.muted)
+                        }
+                    }
+                    Spacer()
+
+                    EntregasLeveLogoMark(size: 54)
+                }
+                .padding(.top, 16)
+
+                HStack(spacing: 10) {
+                    accountQuickBox(icon: "questionmark.circle", title: "Ajuda") {
+                        store.showToast("Central de ajuda EntregasLeve ativa.")
+                    }
+                    accountQuickBox(icon: "creditcard", title: "Pagamento") {
+                        store.showToast("Método padrão: \(store.selectedPayment.rawValue)")
+                    }
+                    accountQuickBox(icon: "shippingbox", title: "Atividade") {
+                        store.selectedTab = .activity
+                    }
+                }
+
+                VStack(spacing: 0) {
+                    accountRow(icon: "shield.checkmark", title: "Código da Comunidade EntregasLeve") {
+                        store.showCommunityModal = true
+                    }
+                    Divider().background(ELColors.lineSoft)
+                    accountRow(icon: "bell", title: "Caixa de entrada") {
+                        store.showInboxSheet = true
+                    }
+                    Divider().background(ELColors.lineSoft)
+                    accountRow(icon: "location.slash", title: "Testar tela: Nenhuma entrega disponível") {
+                        store.selectDestinationAndOpenQuote(store.quickDestinations[3])
+                    }
+                    Divider().background(ELColors.lineSoft)
+                    accountRow(icon: "arrow.left.square", title: "Sair / Reabrir telas de entrada") {
+                        store.resetToLogin()
+                    }
+                }
+                .background(ELColors.canvas)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(ELColors.line, lineWidth: 1))
+
+                Spacer().frame(height: 96)
+            }
+            .padding(.horizontal, 20)
+        }
+        .background(ELColors.surface)
+    }
+
+    private func accountQuickBox(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                Text(title)
+                    .font(.el(13, weight: .semibold))
+                    .foregroundColor(ELColors.ink)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 76)
+            .background(ELColors.surfaceSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(ELColors.lineSoft, lineWidth: 1))
+        }
+    }
+
+    private func accountRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.system(size: 17))
+                    .foregroundColor(ELColors.ink)
+                    .frame(width: 24)
+                Text(title)
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(ELColors.mutedLight)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 15)
+        }
+    }
+}
