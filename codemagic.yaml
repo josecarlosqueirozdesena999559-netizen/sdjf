@@ -52,7 +52,7 @@ workflows:
       - build/appetize/JuntoApp-Simulator.zip
       - /tmp/xcodebuild_logs/*.log
 
-  ios-app-store:
+  cartinha-testflight:
     name: TestFlight iOS - Juntô (com.achou.com)
     max_build_duration: 120
     instance_type: mac_mini_m2
