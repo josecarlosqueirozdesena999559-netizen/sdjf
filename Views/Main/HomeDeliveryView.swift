@@ -4,6 +4,14 @@ struct HomeDeliveryView: View {
     @EnvironmentObject var store: EntregasStore
 
     var body: some View {
+        if store.accountRole == .driver {
+            DriverHomeView()
+        } else {
+            userHomeBody
+        }
+    }
+
+    private var userHomeBody: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 // Topo: Localização atual + Caixa de entrada (fiel ao modelo)
@@ -135,11 +143,11 @@ struct HomeDeliveryView: View {
                 // 4 atalhos circulares (estilo fiel ao modelo)
                 HStack(alignment: .top, spacing: 12) {
                     quickServiceTile(
-                        title: "Entrega",
-                        icon: "box.truck.fill",
+                        title: "Bike",
+                        icon: "bicycle",
                         badge: nil
                     ) {
-                        store.selectedTierId = "leve_moto"
+                        store.selectedTierId = "leve_bike"
                         store.showPlanDeliverySheet = true
                     }
                     quickServiceTile(
@@ -155,7 +163,7 @@ struct HomeDeliveryView: View {
                         icon: "cube.box.fill",
                         badge: nil
                     ) {
-                        store.selectedTierId = "leve_bau"
+                        store.selectedTierId = "leve_pacotes"
                         store.showPlanDeliverySheet = true
                     }
                     quickServiceTile(
@@ -307,5 +315,137 @@ struct HomeDeliveryView: View {
             }
             .frame(maxWidth: .infinity)
         }
+    }
+}
+
+// MARK: - Tela do Entregador / Motorista (Bicicleta ou Moto)
+struct DriverHomeView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                // Header Entregador
+                HStack {
+                    HStack(spacing: 10) {
+                        Image(systemName: store.transportType.icon)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 40, height: 40)
+                            .background(ELColors.graphite900)
+                            .clipShape(Circle())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Modo Entregador")
+                                .font(.el(18, weight: .bold))
+                                .foregroundColor(ELColors.ink)
+                            Text("Veículo: \(store.transportType.rawValue)")
+                                .font(.el(12.5, weight: .regular))
+                                .foregroundColor(ELColors.muted)
+                        }
+                    }
+
+                    Spacer()
+
+                    Button {
+                        store.driverOnline.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(store.driverOnline ? ELColors.success : ELColors.mutedLight)
+                                .frame(width: 8, height: 8)
+                            Text(store.driverOnline ? "Online" : "Offline")
+                                .font(.el(13, weight: .semibold))
+                                .foregroundColor(ELColors.ink)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .background(ELColors.surfaceSoft)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(ELColors.line, lineWidth: 1))
+                    }
+                }
+                .padding(.top, 14)
+
+                // Resumo de ganhos
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Ganhos hoje")
+                            .font(.el(12, weight: .medium))
+                            .foregroundColor(ELColors.mutedLight)
+                        Text("R$ 48,50")
+                            .font(.el(24, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text("Entregas")
+                            .font(.el(12, weight: .medium))
+                            .foregroundColor(ELColors.mutedLight)
+                        Text("\(store.orders.count)")
+                            .font(.el(24, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                }
+                .padding(18)
+                .background(ELColors.graphite950)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                Text(store.driverOnline ? "Entregas disponíveis perto de você" : "Fique Online para receber entregas")
+                    .font(.el(16, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+
+                if store.driverOnline {
+                    VStack(spacing: 12) {
+                        ForEach(store.driverJobs) { job in
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(job.itemLabel)
+                                        .font(.el(14, weight: .bold))
+                                        .foregroundColor(ELColors.ink)
+                                    Spacer()
+                                    Text(job.earningText)
+                                        .font(.el(16, weight: .bold))
+                                        .foregroundColor(ELColors.ink)
+                                }
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Coleta: \(job.originAddress)")
+                                        .font(.el(13, weight: .regular))
+                                        .foregroundColor(ELColors.muted)
+                                    Text("Entrega: \(job.destinationAddress)")
+                                        .font(.el(13, weight: .medium))
+                                        .foregroundColor(ELColors.ink)
+                                    Text("\(job.distanceText) · Cliente: \(job.customerName)")
+                                        .font(.el(12, weight: .regular))
+                                        .foregroundColor(ELColors.mutedLight)
+                                }
+
+                                Button {
+                                    store.acceptDriverJob(job.id)
+                                } label: {
+                                    Text(job.accepted ? "Entrega aceita" : "Aceitar entrega")
+                                        .font(.el(14.5, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 44)
+                                        .background(job.accepted ? ELColors.success : ELColors.graphite900)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .disabled(job.accepted)
+                            }
+                            .padding(14)
+                            .background(ELColors.canvas)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(ELColors.line, lineWidth: 1))
+                        }
+                    }
+                }
+
+                Spacer().frame(height: 96)
+            }
+            .padding(.horizontal, 20)
+        }
+        .background(ELColors.surface)
     }
 }

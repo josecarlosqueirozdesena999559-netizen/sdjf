@@ -5,12 +5,12 @@ struct OptionsGridView: View {
     @EnvironmentObject var store: EntregasStore
 
     private let items: [(title: String, subtitle: String, icon: String, tierId: String)] = [
-        ("Entrega Leve", "Até 10kg · Moto", "box.truck.fill", "leve_moto"),
-        ("Express", "Prioridade rápida", "shippingbox.fill", "leve_express"),
-        ("Pacotes", "Caixas e volumes", "cube.box.fill", "leve_bau"),
-        ("Agendar", "Escolha dia e hora", "calendar.badge.clock", "leve_moto"),
-        ("Documentos", "Envelopes lacrados", "doc.text.fill", "leve_moto"),
-        ("Mercados", "Compras e farmácias", "bag.fill", "leve_bau")
+        ("Entrega Bike", "Até 8kg · Bicicleta", "bicycle", "leve_bike"),
+        ("Leve Moto", "Prioridade rápida", "motorcycle", "leve_express"),
+        ("Pacotes", "Caixas e volumes", "cube.box.fill", "leve_pacotes"),
+        ("Agendar", "Escolha dia e hora", "calendar.badge.clock", "leve_bike"),
+        ("Documentos", "Envelopes lacrados", "doc.text.fill", "leve_bike"),
+        ("Mercados", "Compras e farmácias", "bag.fill", "leve_pacotes")
     ]
 
     var body: some View {
@@ -129,7 +129,7 @@ struct AccountProfileView: View {
     @EnvironmentObject var store: EntregasStore
 
     private var displayName: String {
-        let full = "\(store.firstName) \(store.lastName)".trimmingCharacters(in: .whitespaces)
+        let full = store.fullName.trimmingCharacters(in: .whitespaces)
         return full.isEmpty ? "Cliente EntregasLeve" : full
     }
 
@@ -170,6 +170,11 @@ struct AccountProfileView: View {
                 }
 
                 VStack(spacing: 0) {
+                    accountRow(icon: "arrow.triangle.2.circlepath", title: "Alternar modo (\(store.accountRole == .user ? "Ir para Entregador" : "Ir para Usuário"))") {
+                        store.accountRole = (store.accountRole == .user) ? .driver : .user
+                        store.selectedTab = .home
+                    }
+                    Divider().background(ELColors.lineSoft)
                     accountRow(icon: "shield.checkmark", title: "Código da Comunidade EntregasLeve") {
                         store.showCommunityModal = true
                     }

@@ -79,8 +79,8 @@ struct EntregasLeveLogoMark: View {
                 .fill(inverted ? ELColors.surface : ELColors.graphite900)
                 .frame(width: size, height: size)
 
-            Image(systemName: "shippingbox.fill")
-                .font(.system(size: size * 0.48, weight: .semibold))
+            Image(systemName: "bicycle")
+                .font(.system(size: size * 0.46, weight: .semibold))
                 .foregroundColor(inverted ? ELColors.graphite900 : ELColors.canvas)
         }
     }
@@ -169,7 +169,7 @@ struct DeliveryRouteHeroIllustration: View {
                         .offset(x: 8, y: 10)
 
                     HStack(spacing: 4) {
-                        Image(systemName: "box.truck.fill")
+                        Image(systemName: "bicycle")
                             .font(.system(size: 24, weight: .semibold))
                             .foregroundColor(ELColors.graphite900)
                     }
@@ -276,7 +276,7 @@ struct CommunityPeopleIllustration: View {
             HStack(spacing: -18) {
                 CommunityAvatarSilhouette(bg: ELColors.graphite900, icon: "person.fill", size: 84, yOffset: 10)
                 CommunityAvatarSilhouette(bg: ELColors.graphite800, icon: "figure.walk", size: 96, yOffset: -4)
-                CommunityAvatarSilhouette(bg: ELColors.muted, icon: "box.truck.fill", size: 92, yOffset: 6)
+                CommunityAvatarSilhouette(bg: ELColors.muted, icon: "bicycle", size: 92, yOffset: 6)
                 CommunityAvatarSilhouette(bg: ELColors.line, icon: "person.fill", fg: ELColors.ink, size: 82, yOffset: 14)
             }
             .padding(.top, 24)

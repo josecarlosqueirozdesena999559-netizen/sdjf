@@ -2,13 +2,45 @@ import Foundation
 import CoreLocation
 
 enum AppFlowStep: Equatable {
-    case login
-    case confirmInfo
+    case loginEmail
+    case loginPassword
+    case registerRole
+    case registerName
+    case registerCPF
+    case registerEmail
+    case registerTransport
+    case registerFacialPhoto
+    case registerTransportPhoto
+    case registerPassword
     case acceptTerms
     case pushPermission
     case communityCode
     case welcomeSplash
     case main
+}
+
+enum AccountRole: String, CaseIterable {
+    case user = "Usuário"
+    case driver = "Entregador"
+
+    var icon: String {
+        switch self {
+        case .user: return "person"
+        case .driver: return "bicycle"
+        }
+    }
+}
+
+enum TransportType: String, CaseIterable {
+    case bicycle = "Bicicleta"
+    case moto = "Moto"
+
+    var icon: String {
+        switch self {
+        case .bicycle: return "bicycle"
+        case .moto: return "motorcycle"
+        }
+    }
 }
 
 enum MainTab: Int, CaseIterable {
@@ -42,7 +74,7 @@ enum ServiceMode: String, CaseIterable {
 
     var icon: String {
         switch self {
-        case .deliveries: return "box.truck"
+        case .deliveries: return "bicycle"
         case .markets: return "bag"
         }
     }
@@ -84,6 +116,17 @@ struct DeliveryOrder: Identifiable {
     let priceText: String
     let dateText: String
     let statusText: String
+}
+
+struct DriverJobOffer: Identifiable {
+    let id = UUID()
+    let customerName: String
+    let originAddress: String
+    let destinationAddress: String
+    let distanceText: String
+    let earningText: String
+    let itemLabel: String
+    var accepted: Bool = false
 }
 
 enum PaymentOption: String, CaseIterable {

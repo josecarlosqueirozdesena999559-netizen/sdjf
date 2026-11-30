@@ -4,14 +4,21 @@ import MapKit
 
 @MainActor
 final class EntregasStore: ObservableObject {
-    @Published var flowStep: AppFlowStep = .login
+    @Published var flowStep: AppFlowStep = .loginEmail
     @Published var selectedTab: MainTab = .home
     @Published var serviceMode: ServiceMode = .deliveries
 
-    // Dados do usuário (telas 1, 2, 3)
-    @Published var phoneText: String = ""
-    @Published var firstName: String = ""
-    @Published var lastName: String = ""
+    // Autenticação apenas por e-mail + senha
+    @Published var emailText: String = ""
+    @Published var passwordText: String = ""
+
+    // Cadastro passo a passo (Usuário ou Entregador)
+    @Published var accountRole: AccountRole = .user
+    @Published var fullName: String = ""
+    @Published var cpfText: String = ""
+    @Published var transportType: TransportType = .bicycle
+    @Published var facialPhotoData: Data? = nil
+    @Published var transportPhotoData: Data? = nil
     @Published var agreedTerms: Bool = false
 
     // Navegação / Modais principais
@@ -20,23 +27,43 @@ final class EntregasStore: ObservableObject {
     @Published var showCommunityModal: Bool = false
     @Published var showInboxSheet: Bool = false
 
-    // Endereços e Cotação (telas 8, 9, 10)
+    // Endereços e Cotação
     @Published var originAddress: String = "Av. Jose Milton De Morais, 329 - Vila..."
     @Published var destinationQuery: String = ""
     @Published var selectedDestination: AddressSuggestion? = nil
-    @Published var selectedTierId: String = "leve_moto"
+    @Published var selectedTierId: String = "leve_bike"
     @Published var selectedPayment: PaymentOption = .applePay
     @Published var scheduleOption: String = "Enviar agora"
     @Published var recipientOption: String = "Para mim"
     @Published var routeUnavailable: Bool = false
     @Published var activeOrderConfirmed: Bool = false
+    @Published var driverOnline: Bool = true
     @Published var toastMessage: String? = nil
+
+    @Published var driverJobs: [DriverJobOffer] = [
+        DriverJobOffer(
+            customerName: "Ana Paula",
+            originAddress: "Av. Jose Milton De Morais, 329",
+            destinationAddress: "Newland Washington Soares",
+            distanceText: "2,8 km · Bicicleta",
+            earningText: "R$ 9,94",
+            itemLabel: "Pacote leve (2 kg)"
+        ),
+        DriverJobOffer(
+            customerName: "Carlos Eduardo",
+            originAddress: "Rua João Regino, 973",
+            destinationAddress: "Shopping Iguatemi Bosque",
+            distanceText: "4,1 km · Moto",
+            earningText: "R$ 14,50",
+            itemLabel: "Envelope lacrado"
+        )
+    ]
 
     @Published var orders: [DeliveryOrder] = [
         DeliveryOrder(
             destinationTitle: "Newland Washington Soares",
             originTitle: "Rua João Regino, 973 - Parque",
-            tierName: "Leve Moto",
+            tierName: "Leve Bike",
             priceText: "R$ 9,94",
             dateText: "Hoje · 20:13",
             statusText: "Concluída"
@@ -88,37 +115,37 @@ final class EntregasStore: ObservableObject {
         let baseKm = selectedDestination?.distanceKm ?? 2.8
         let p1 = max(7.90, 5.50 + baseKm * 1.58)
         let p2 = max(11.90, 8.20 + baseKm * 2.25)
-        let p3 = max(19.90, 14.00 + baseKm * 3.40)
+        let p3 = max(16.90, 11.50 + baseKm * 2.95)
         return [
             DeliveryTier(
-                id: "leve_moto",
-                name: "Leve Moto",
+                id: "leve_bike",
+                name: "Leve Bike",
                 etaMinutes: 4,
                 arrivalClock: "20:28",
-                capacityLabel: "10kg",
+                capacityLabel: "8kg",
                 price: p1,
-                icon: "box.truck.fill",
-                description: "Documentos, encomendas e pacotes leves"
+                icon: "bicycle",
+                description: "Entregas rápidas de bicicleta na sua região"
             ),
             DeliveryTier(
                 id: "leve_express",
-                name: "Leve Express",
+                name: "Leve Moto",
                 etaMinutes: 6,
                 arrivalClock: "20:32",
-                capacityLabel: "25kg",
+                capacityLabel: "20kg",
                 price: p2,
-                icon: "shippingbox.fill",
+                icon: "motorcycle",
                 description: "Entrega prioritária porta a porta"
             ),
             DeliveryTier(
-                id: "leve_bau",
-                name: "Leve Baú",
-                etaMinutes: 11,
-                arrivalClock: "20:40",
-                capacityLabel: "80kg",
+                id: "leve_pacotes",
+                name: "Leve Pacotes",
+                etaMinutes: 10,
+                arrivalClock: "20:38",
+                capacityLabel: "30kg",
                 price: p3,
-                icon: "truck.box.fill",
-                description: "Caixas grandes e compras de mercado"
+                icon: "shippingbox.fill",
+                description: "Caixas e compras de mercado"
             )
         ]
     }
@@ -145,6 +172,17 @@ final class EntregasStore: ObservableObject {
         ]
     }
 
+    func formatCPF(_ raw: String) -> String {
+        let digits = String(raw.filter(\.isNumber).prefix(11))
+        var out = ""
+        for (idx, ch) in digits.enumerated() {
+            if idx == 3 || idx == 6 { out.append(".") }
+            if idx == 9 { out.append("-") }
+            out.append(ch)
+        }
+        return out
+    }
+
     func selectDestinationAndOpenQuote(_ suggestion: AddressSuggestion) {
         selectedDestination = suggestion
         routeUnavailable = suggestion.isUnavailableArea
@@ -169,8 +207,26 @@ final class EntregasStore: ObservableObject {
         showToast("Entrega \(tier.name) solicitada com sucesso!")
     }
 
+    func acceptDriverJob(_ id: UUID) {
+        guard let idx = driverJobs.firstIndex(where: { $0.id == id }) else { return }
+        driverJobs[idx].accepted = true
+        let job = driverJobs[idx]
+        orders.insert(
+            DeliveryOrder(
+                destinationTitle: job.destinationAddress,
+                originTitle: job.originAddress,
+                tierName: transportType.rawValue,
+                priceText: job.earningText,
+                dateText: "Agora",
+                statusText: "Em entrega"
+            ),
+            at: 0
+        )
+        showToast("Corrida aceita! Siga para a coleta.")
+    }
+
     func advanceFromWelcomeSplash() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
             guard let self, self.flowStep == .welcomeSplash else { return }
             withAnimation(.easeInOut(duration: 0.25)) {
                 self.flowStep = .main
@@ -191,6 +247,6 @@ final class EntregasStore: ObservableObject {
         showQuoteMapScreen = false
         showPlanDeliverySheet = false
         agreedTerms = false
-        flowStep = .login
+        flowStep = .loginEmail
     }
 }

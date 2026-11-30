@@ -1,256 +1,818 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
-// MARK: - Tela 1: Olá! Este é o app da EntregasLeve.
-struct WelcomeLoginView: View {
+// MARK: - Botão Voltar no topo (idêntico aos modelos enviados)
+private struct TopBackPillButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Voltar")
+                    .font(.el(13.5, weight: .medium))
+            }
+            .foregroundColor(ELColors.ink)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(ELColors.surface)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(ELColors.line, lineWidth: 1))
+        }
+    }
+}
+
+private struct PrimaryStepButton: View {
+    let title: String
+    var enabled: Bool = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                    .font(.el(16, weight: .semibold))
+                Spacer()
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 16, weight: .semibold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 20)
+            .frame(height: 54)
+            .background(enabled ? ELColors.graphite900 : ELColors.mutedLight)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .disabled(!enabled)
+    }
+}
+
+private struct StepInputBox: View {
+    let label: String
+    let placeholder: String
+    @Binding var text: String
+    var isSecure: Bool = false
+    var keyboard: UIKeyboardType = .default
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label)
+                .font(.el(13.5, weight: .medium))
+                .foregroundColor(ELColors.ink)
+
+            Group {
+                if isSecure {
+                    SecureField(placeholder, text: $text)
+                } else {
+                    TextField(placeholder, text: $text)
+                        .keyboardType(keyboard)
+                        .autocapitalization(keyboard == .emailAddress ? .none : .words)
+                        .disableAutocorrection(keyboard == .emailAddress)
+                }
+            }
+            .font(.el(16, weight: .regular))
+            .foregroundColor(ELColors.ink)
+            .padding(.horizontal, 14)
+            .frame(height: 54)
+            .background(ELColors.surface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(ELColors.graphite900, lineWidth: 1.5)
+            )
+        }
+    }
+}
+
+// MARK: - Login Passo 1: Qual é o seu e-mail? (somente e-mail, sem Apple/Google)
+struct LoginEmailStepView: View {
     @EnvironmentObject var store: EntregasStore
+
+    private var isValidEmail: Bool {
+        let trimmed = store.emailText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.contains("@") && trimmed.contains(".")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer().frame(height: 60)
+
+            HStack(spacing: 10) {
+                EntregasLeveLogoMark(size: 32)
+                Text("EntregasLeve")
+                    .font(.el(16, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+            }
+            .padding(.bottom, 22)
+
+            Text("Qual é o seu e-mail?")
+                .font(.el(28, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Use os dados da sua conta.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            StepInputBox(
+                label: "E-mail",
+                placeholder: "nome@exemplo.com",
+                text: $store.emailText,
+                keyboard: .emailAddress
+            )
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Continuar") {
+                if !isValidEmail {
+                    store.showToast("Informe um e-mail válido.")
+                    return
+                }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .loginPassword
+                }
+            }
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .registerRole
+                }
+            } label: {
+                Text("Criar conta")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Login Passo 2: Digite sua senha
+struct LoginPasswordStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TopBackPillButton {
+                store.flowStep = .loginEmail
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+
+            Text("Digite sua senha")
+                .font(.el(28, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Acesse sua conta para continuar.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            StepInputBox(
+                label: "Senha",
+                placeholder: "Digite sua senha",
+                text: $store.passwordText,
+                isSecure: true
+            )
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Entrar") {
+                if store.passwordText.count < 4 {
+                    store.showToast("Digite sua senha para entrar.")
+                    return
+                }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .welcomeSplash
+                }
+            }
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .registerRole
+                }
+            } label: {
+                Text("Criar conta")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Cadastro Passo 1: Como você quer se cadastrar? (Usuário ou Entregador)
+struct RegisterRoleStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TopBackPillButton {
+                store.flowStep = .loginEmail
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+
+            Text("Como você quer se\ncadastrar?")
+                .font(.el(28, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Escolha entre Usuário ou Entregador.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            Text("Tipo de conta")
+                .font(.el(13.5, weight: .medium))
+                .foregroundColor(ELColors.ink)
+                .padding(.bottom, 8)
+
+            HStack(spacing: 12) {
+                ForEach(AccountRole.allCases, id: \.rawValue) { role in
+                    let active = store.accountRole == role
+                    Button {
+                        store.accountRole = role
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: role.icon)
+                                .font(.system(size: 16, weight: .semibold))
+                            Text(role.rawValue)
+                                .font(.el(15, weight: .semibold))
+                        }
+                        .foregroundColor(active ? .white : ELColors.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .background(active ? ELColors.graphite900 : ELColors.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(active ? ELColors.graphite900 : ELColors.line, lineWidth: 1.2)
+                        )
+                    }
+                }
+            }
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Continuar") {
+                store.flowStep = .registerName
+            }
+
+            Button {
+                store.flowStep = .loginEmail
+            } label: {
+                Text("Já tem conta? Entrar")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Cadastro Passo 2: Qual é o seu nome?
+struct RegisterNameStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TopBackPillButton {
+                store.flowStep = .registerRole
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+
+            Text("Qual é o seu nome?")
+                .font(.el(28, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Digite seu nome completo.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            StepInputBox(label: "Nome completo", placeholder: "Seu nome completo", text: $store.fullName)
+                .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Continuar") {
+                if store.fullName.trimmingCharacters(in: .whitespaces).count < 2 {
+                    store.showToast("Digite seu nome completo.")
+                    return
+                }
+                store.flowStep = .registerCPF
+            }
+
+            Button { store.flowStep = .loginEmail } label: {
+                Text("Já tem conta? Entrar")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Cadastro Passo 3: Qual é o seu CPF?
+struct RegisterCPFStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TopBackPillButton {
+                store.flowStep = .registerName
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+
+            Text("Qual é o seu CPF?")
+                .font(.el(28, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Informe um CPF válido para o cadastro.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            StepInputBox(
+                label: "CPF",
+                placeholder: "000.000.000-00",
+                text: Binding(
+                    get: { store.cpfText },
+                    set: { store.cpfText = store.formatCPF($0) }
+                ),
+                keyboard: .numberPad
+            )
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Continuar") {
+                let digits = store.cpfText.filter(\.isNumber)
+                if digits.count < 11 {
+                    store.showToast("Informe os 11 dígitos do CPF.")
+                    return
+                }
+                store.flowStep = .registerEmail
+            }
+
+            Button { store.flowStep = .loginEmail } label: {
+                Text("Já tem conta? Entrar")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Cadastro Passo 4: Como podemos falar com você? (E-mail)
+struct RegisterEmailStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TopBackPillButton {
+                store.flowStep = .registerCPF
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+
+            Text("Como podemos falar com\nvocê?")
+                .font(.el(28, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Informe seu e-mail.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            StepInputBox(
+                label: "E-mail",
+                placeholder: "nome@exemplo.com",
+                text: $store.emailText,
+                keyboard: .emailAddress
+            )
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Continuar") {
+                let trimmed = store.emailText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.contains("@") || !trimmed.contains(".") {
+                    store.showToast("Informe um e-mail válido.")
+                    return
+                }
+                store.flowStep = (store.accountRole == .driver) ? .registerTransport : .registerPassword
+            }
+
+            Button { store.flowStep = .loginEmail } label: {
+                Text("Já tem conta? Entrar")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Cadastro Passo 5 (Entregador): Qual é o tipo de transporte?
+struct RegisterTransportStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            TopBackPillButton {
+                store.flowStep = .registerEmail
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+
+            Text("Qual é o tipo de transporte?")
+                .font(.el(27, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Escolha entre bicicleta ou moto.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            Text("Tipo de transporte")
+                .font(.el(13.5, weight: .medium))
+                .foregroundColor(ELColors.ink)
+                .padding(.bottom, 8)
+
+            HStack(spacing: 12) {
+                ForEach(TransportType.allCases, id: \.rawValue) { item in
+                    let active = store.transportType == item
+                    Button {
+                        store.transportType = item
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: item.icon)
+                                .font(.system(size: 16, weight: .semibold))
+                            Text(item.rawValue)
+                                .font(.el(15, weight: .semibold))
+                        }
+                        .foregroundColor(active ? .white : ELColors.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .background(active ? ELColors.graphite900 : ELColors.surface)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(active ? ELColors.graphite900 : ELColors.line, lineWidth: 1.2)
+                        )
+                    }
+                }
+            }
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Continuar") {
+                store.flowStep = .registerFacialPhoto
+            }
+
+            Button { store.flowStep = .loginEmail } label: {
+                Text("Já tem conta? Entrar")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .background(ELColors.surface)
+    }
+}
+
+// MARK: - Cadastro Passo 6 (Entregador): Confirmação facial
+struct RegisterFacialPhotoStepView: View {
+    @EnvironmentObject var store: EntregasStore
+    @State private var pickerItem: PhotosPickerItem? = nil
+    @State private var showCamera = false
+
+    var body: some View {
+        PhotoCaptureStepLayout(
+            title: "Confirmação facial",
+            subtitle: "Tire uma foto real do seu rosto em um local iluminado.",
+            badgeIcon: "faceid",
+            cardTitle: "Confirmação facial",
+            cardSubtitle: "Centralize seu rosto em um local iluminado e tire uma foto real.",
+            imageData: store.facialPhotoData,
+            pickerItem: $pickerItem,
+            onCameraTap: { showCamera = true },
+            onBack: { store.flowStep = .registerTransport },
+            onContinue: { store.flowStep = .registerTransportPhoto },
+            onLogin: { store.flowStep = .loginEmail }
+        )
+        .onChange(of: pickerItem) { _, newItem in
+            Task {
+                if let data = try? await newItem?.loadTransferable(type: Data.self) {
+                    await MainActor.run { store.facialPhotoData = data }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            SimpleCameraPicker { data in
+                store.facialPhotoData = data
+            }
+        }
+    }
+}
+
+// MARK: - Cadastro Passo 7 (Entregador): Foto do transporte
+struct RegisterTransportPhotoStepView: View {
+    @EnvironmentObject var store: EntregasStore
+    @State private var pickerItem: PhotosPickerItem? = nil
+    @State private var showCamera = false
+
+    var body: some View {
+        PhotoCaptureStepLayout(
+            title: "Foto do transporte",
+            subtitle: "Tire uma foto real da sua bicicleta ou moto.",
+            badgeIcon: "camera.fill",
+            cardTitle: "Foto do transporte",
+            cardSubtitle: "Mostre sua bicicleta ou moto por inteiro em um ambiente claro.",
+            imageData: store.transportPhotoData,
+            pickerItem: $pickerItem,
+            onCameraTap: { showCamera = true },
+            onBack: { store.flowStep = .registerFacialPhoto },
+            onContinue: { store.flowStep = .registerPassword },
+            onLogin: { store.flowStep = .loginEmail }
+        )
+        .onChange(of: pickerItem) { _, newItem in
+            Task {
+                if let data = try? await newItem?.loadTransferable(type: Data.self) {
+                    await MainActor.run { store.transportPhotoData = data }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            SimpleCameraPicker { data in
+                store.transportPhotoData = data
+            }
+        }
+    }
+}
+
+private struct PhotoCaptureStepLayout: View {
+    let title: String
+    let subtitle: String
+    let badgeIcon: String
+    let cardTitle: String
+    let cardSubtitle: String
+    let imageData: Data?
+    @Binding var pickerItem: PhotosPickerItem?
+    let onCameraTap: () -> Void
+    let onBack: () -> Void
+    let onContinue: () -> Void
+    let onLogin: () -> Void
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                DeliveryRouteHeroIllustration()
-                    .frame(height: 185)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
+                TopBackPillButton(action: onBack)
+                    .padding(.top, 20)
+                    .padding(.bottom, 22)
 
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        EntregasLeveLogoMark(size: 32)
-                        Text("EntregasLeve")
-                            .font(.el(15, weight: .semibold))
-                            .foregroundColor(ELColors.graphite900)
-                    }
-                    .padding(.top, 18)
+                Text(title)
+                    .font(.el(28, weight: .bold))
+                    .foregroundColor(ELColors.ink)
 
-                    Text("Olá! Este é o app da EntregasLeve.")
-                        .font(.el(24, weight: .bold))
-                        .foregroundColor(ELColors.ink)
+                Text(subtitle)
+                    .font(.el(15, weight: .regular))
+                    .foregroundColor(ELColors.muted)
+                    .padding(.top, 6)
+                    .padding(.bottom, 20)
 
-                    // País + Telefone (fiel ao modelo)
-                    HStack(spacing: 10) {
-                        HStack(spacing: 6) {
-                            Text("🇧🇷")
-                                .font(.system(size: 20))
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(ELColors.ink)
-                        }
-                        .frame(width: 78, height: 50)
-                        .background(ELColors.surfaceSoft)
+                HStack(spacing: 12) {
+                    Image(systemName: badgeIcon)
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundColor(.white)
+                        .frame(width: 44, height: 44)
+                        .background(ELColors.graphite950)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                        HStack(spacing: 8) {
-                            Text("+55")
-                                .font(.el(15, weight: .medium))
-                                .foregroundColor(ELColors.ink)
-
-                            TextField("(11) 96123-4567", text: $store.phoneText)
-                                .font(.el(15, weight: .regular))
-                                .foregroundColor(ELColors.ink)
-                                .keyboardType(.phonePad)
-
-                            Image(systemName: "person.badge.key")
-                                .font(.system(size: 17, weight: .regular))
-                                .foregroundColor(ELColors.ink)
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(height: 50)
-                        .background(ELColors.surfaceSoft)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(cardTitle)
+                            .font(.el(15, weight: .bold))
+                            .foregroundColor(ELColors.ink)
+                        Text(cardSubtitle)
+                            .font(.el(12.5, weight: .regular))
+                            .foregroundColor(ELColors.muted)
                     }
-
-                    // Botão Continuar (grafite SISTE-Claro)
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            store.flowStep = .confirmInfo
-                        }
-                    } label: {
-                        Text("Continuar")
-                            .font(.el(16, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 52)
-                            .background(ELColors.graphite900)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                    }
-
-                    dividerLabel("ou")
-
-                    // Botões sociais
-                    VStack(spacing: 10) {
-                        socialAuthButton(icon: "applelogo", title: "Continuar com a Apple") {
-                            store.firstName = "Usuário"
-                            store.lastName = "Apple"
-                            store.flowStep = .acceptTerms
-                        }
-                        socialAuthButton(icon: "g.circle.fill", title: "Continuar com o Google") {
-                            store.firstName = "Usuário"
-                            store.lastName = "Google"
-                            store.flowStep = .acceptTerms
-                        }
-                        socialAuthButton(icon: "envelope", title: "Continuar por e-mail") {
-                            store.flowStep = .confirmInfo
-                        }
-                    }
-
-                    dividerLabel("ou")
-
-                    Button {
-                        store.showToast("Informe seu telefone para localizar sua conta.")
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 15, weight: .medium))
-                            Text("Encontrar minha conta")
-                                .font(.el(15, weight: .semibold))
-                        }
-                        .foregroundColor(ELColors.ink)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                    }
-
-                    Text("Você concorda em receber um código de verificação por mensagem de texto ou WhatsApp. Sujeito a cobranças de mensagens e dados.")
-                        .font(.el(12, weight: .regular))
-                        .foregroundColor(ELColors.muted)
-                        .lineSpacing(3)
-                        .padding(.top, 4)
-                        .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+
+                // Área de preview
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(ELColors.canvas)
+                        .frame(height: 170)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(ELColors.line, lineWidth: 1))
+
+                    if let imageData, let uiImg = UIImage(data: imageData) {
+                        Image(uiImage: uiImg)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 170)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: badgeIcon)
+                                .font(.system(size: 36))
+                                .foregroundColor(ELColors.mutedLight)
+                            Text("Nenhuma foto selecionada")
+                                .font(.el(13, weight: .medium))
+                                .foregroundColor(ELColors.muted)
+                        }
+                    }
+                }
+                .padding(.bottom, 14)
+
+                HStack(spacing: 10) {
+                    Button(action: onCameraTap) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "camera")
+                                .font(.system(size: 15, weight: .medium))
+                            Text("Tirar foto")
+                                .font(.el(14.5, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background(ELColors.graphite900)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        Text("Enviar arquivo")
+                            .font(.el(14.5, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
+                            .padding(.horizontal, 16)
+                            .frame(height: 48)
+                            .background(ELColors.surface)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(ELColors.line, lineWidth: 1))
+                    }
+                }
+                .padding(.bottom, 12)
+
+                PrimaryStepButton(title: "Continuar", action: onContinue)
+
+                Button(action: onLogin) {
+                    Text("Já tem conta? Entrar")
+                        .font(.el(14.5, weight: .medium))
+                        .foregroundColor(ELColors.ink)
+                        .underline()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 16)
+                }
             }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
         }
         .background(ELColors.surface)
     }
+}
 
-    private func dividerLabel(_ text: String) -> some View {
-        HStack(spacing: 12) {
-            Rectangle().fill(ELColors.line).frame(height: 1)
-            Text(text)
-                .font(.el(13, weight: .regular))
-                .foregroundColor(ELColors.muted)
-            Rectangle().fill(ELColors.line).frame(height: 1)
-        }
-        .padding(.vertical, 2)
+private struct SimpleCameraPicker: UIViewControllerRepresentable {
+    let onImage: (Data) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.delegate = context.coordinator
+        return picker
     }
 
-    private func socialAuthButton(icon: String, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundColor(ELColors.ink)
-                Text(title)
-                    .font(.el(15, weight: .semibold))
-                    .foregroundColor(ELColors.ink)
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let parent: SimpleCameraPicker
+        init(_ parent: SimpleCameraPicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let img = info[.originalImage] as? UIImage, let data = img.jpegData(compressionQuality: 0.8) {
+                parent.onImage(data)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background(ELColors.surfaceSoft)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            parent.dismiss()
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
         }
     }
 }
 
-// MARK: - Tela 2: Confirme suas informações
-struct ConfirmInfoView: View {
+// MARK: - Cadastro Passo Final: Crie uma senha
+struct RegisterPasswordStepView: View {
     @EnvironmentObject var store: EntregasStore
-    @FocusState private var focusedField: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Confirme suas informações")
-                .font(.el(25, weight: .bold))
+        VStack(alignment: .leading, spacing: 0) {
+            TopBackPillButton {
+                store.flowStep = (store.accountRole == .driver) ? .registerTransportPhoto : .registerEmail
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+
+            Text("Crie uma senha")
+                .font(.el(28, weight: .bold))
                 .foregroundColor(ELColors.ink)
-                .padding(.top, 28)
 
-            HStack(spacing: 12) {
-                TextField("Informe o primeiro nome", text: $store.firstName)
-                    .font(.el(15, weight: .regular))
-                    .foregroundColor(ELColors.ink)
-                    .padding(.horizontal, 14)
-                    .frame(height: 50)
-                    .background(ELColors.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(ELColors.graphite900, lineWidth: 1.6)
-                    )
-                    .focused($focusedField)
-
-                TextField("Informe o sobrenome", text: $store.lastName)
-                    .font(.el(15, weight: .regular))
-                    .foregroundColor(ELColors.ink)
-                    .padding(.horizontal, 14)
-                    .frame(height: 50)
-                    .background(ELColors.surfaceSoft)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Text("🇧🇷")
-                        .font(.system(size: 20))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(ELColors.ink)
-                }
-                .frame(width: 82, height: 50)
-                .background(ELColors.surfaceSoft)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                HStack(spacing: 8) {
-                    Text("+55")
-                        .font(.el(15, weight: .medium))
-                        .foregroundColor(ELColors.ink)
-                    TextField("(11) 96123-4567", text: $store.phoneText)
-                        .font(.el(15, weight: .regular))
-                        .foregroundColor(ELColors.ink)
-                        .keyboardType(.phonePad)
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 50)
-                .background(ELColors.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(ELColors.graphite900, lineWidth: 1.6)
-                )
-            }
-
-            Text("Ao continuar, você concorda com chamadas, inclusive por discagem automática, WhatsApp ou mensagens de texto da EntregasLeve e suas afiliadas.")
-                .font(.el(13, weight: .regular))
+            Text("Use pelo menos 8 caracteres.")
+                .font(.el(15, weight: .regular))
                 .foregroundColor(ELColors.muted)
-                .lineSpacing(3)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            StepInputBox(
+                label: "Senha",
+                placeholder: "Digite sua senha",
+                text: $store.passwordText,
+                isSecure: true
+            )
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Enviar cadastro") {
+                if store.passwordText.count < 8 {
+                    store.showToast("A senha precisa ter pelo menos 8 caracteres.")
+                    return
+                }
+                store.flowStep = .acceptTerms
+            }
+
+            Button { store.flowStep = .loginEmail } label: {
+                Text("Já tem conta? Entrar")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
 
             Spacer()
-
-            HStack {
-                circleBackButton {
-                    store.flowStep = .login
-                }
-                Spacer()
-                pillNextButton(enabled: true) {
-                    if store.firstName.trimmingCharacters(in: .whitespaces).isEmpty {
-                        store.firstName = "Cliente"
-                    }
-                    store.flowStep = .acceptTerms
-                }
-            }
-            .padding(.bottom, 18)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 24)
         .background(ELColors.surface)
     }
 }
 
-// MARK: - Tela 3: Aceite os Termos e condições
+// MARK: - Aceite os Termos e condições
 struct AcceptTermsView: View {
     @EnvironmentObject var store: EntregasStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            TopBackPillButton {
+                store.flowStep = .registerPassword
+            }
+            .padding(.top, 20)
+
             Text("Aceite os Termos e condições e leia o Aviso de Privacidade da EntregasLeve")
                 .font(.el(24, weight: .bold))
                 .foregroundColor(ELColors.ink)
                 .lineSpacing(3)
-                .padding(.top, 26)
 
             Text("Ao selecionar \"Concordo\" abaixo, declaro que li e concordo com os ")
                 .font(.el(15, weight: .regular))
@@ -270,23 +832,8 @@ struct AcceptTermsView: View {
                 .font(.el(15, weight: .regular))
                 .foregroundColor(ELColors.ink)
 
-            HStack(spacing: 4) {
-                Text("Você tem menos de 18 anos?")
-                    .font(.el(15, weight: .regular))
-                    .foregroundColor(ELColors.ink)
-                Button {
-                    store.showToast("Contas para menores precisam de responsável legal.")
-                } label: {
-                    Text("Clique aqui")
-                        .font(.el(15, weight: .medium))
-                        .foregroundColor(ELColors.graphite800)
-                        .underline()
-                }
-            }
-
             Spacer()
 
-            // Card Concordo + Checkbox
             Button {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     store.agreedTerms.toggle()
@@ -318,28 +865,27 @@ struct AcceptTermsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
 
-            HStack {
-                circleBackButton {
-                    store.flowStep = .confirmInfo
-                }
-                Spacer()
-                pillNextButton(enabled: store.agreedTerms) {
-                    store.flowStep = .pushPermission
-                }
+            PrimaryStepButton(title: "Avançar", enabled: store.agreedTerms) {
+                store.flowStep = .pushPermission
             }
             .padding(.bottom, 18)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 24)
         .background(ELColors.surface)
     }
 }
 
-// MARK: - Tela 4: Atualizações da entrega em tempo real
+// MARK: - Atualizações da entrega em tempo real
 struct PushPermissionView: View {
     @EnvironmentObject var store: EntregasStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
+            TopBackPillButton {
+                store.flowStep = .acceptTerms
+            }
+            .padding(.top, 20)
+
             Spacer()
 
             NotificationMapIllustration()
@@ -351,38 +897,24 @@ struct PushPermissionView: View {
                 .foregroundColor(ELColors.ink)
                 .lineSpacing(3)
 
-            Text("Permita as notificações push da EntregasLeve para receber status da entrega, atualizações do entregador e ofertas promocionais. Você pode mudar essa opção nas configurações a qualquer momento.")
+            Text("Permita as notificações push da EntregasLeve para receber status da entrega, atualizações do entregador e ofertas promocionais.")
                 .font(.el(14, weight: .regular))
                 .foregroundColor(ELColors.muted)
                 .lineSpacing(4)
 
             Spacer()
 
-            Button {
+            PrimaryStepButton(title: "Avançar") {
                 store.flowStep = .communityCode
-            } label: {
-                HStack {
-                    Spacer()
-                    Text("Avançar")
-                        .font(.el(16, weight: .semibold))
-                    Spacer()
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 16, weight: .semibold))
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 20)
-                .frame(height: 54)
-                .background(ELColors.graphite900)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             .padding(.bottom, 18)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 24)
         .background(ELColors.surface)
     }
 }
 
-// MARK: - Tela 5: Código da Comunidade EntregasLeve
+// MARK: - Código da Comunidade EntregasLeve
 struct CommunityCodeView: View {
     @EnvironmentObject var store: EntregasStore
     var isModal: Bool = false
@@ -397,11 +929,7 @@ struct CommunityCodeView: View {
                     .clipped()
 
                 Button {
-                    if isModal {
-                        dismiss()
-                    } else {
-                        store.flowStep = .welcomeSplash
-                    }
+                    if isModal { dismiss() } else { store.flowStep = .welcomeSplash }
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 18, weight: .medium))
@@ -428,7 +956,6 @@ struct CommunityCodeView: View {
                     Text("Junto com milhares de usuários e entregadores parceiros, nosso compromisso é:")
                         .font(.el(15, weight: .regular))
                         .foregroundColor(ELColors.muted)
-                        .lineSpacing(3)
 
                     VStack(alignment: .leading, spacing: 14) {
                         checkRow("Tratar todas as pessoas com gentileza e respeito")
@@ -438,30 +965,13 @@ struct CommunityCodeView: View {
                         checkRow("Cumprir a lei")
                     }
                     .padding(.vertical, 4)
-
-                    Text("Qualquer pessoa que use os apps da EntregasLeve deve seguir este código.")
-                        .font(.el(14, weight: .regular))
-                        .foregroundColor(ELColors.ink)
-                        .lineSpacing(3)
-
-                    Text("Leia sobre as ")
-                        .font(.el(14, weight: .regular))
-                        .foregroundColor(ELColors.muted)
-                    + Text("Diretrizes da comunidade aqui.")
-                        .font(.el(14, weight: .medium))
-                        .foregroundColor(ELColors.ink)
-                        .underline()
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
             }
 
             Button {
-                if isModal {
-                    dismiss()
-                } else {
-                    store.flowStep = .welcomeSplash
-                }
+                if isModal { dismiss() } else { store.flowStep = .welcomeSplash }
             } label: {
                 Text("Entendi")
                     .font(.el(16, weight: .semibold))
@@ -486,38 +996,30 @@ struct CommunityCodeView: View {
             Text(text)
                 .font(.el(15, weight: .medium))
                 .foregroundColor(ELColors.ink)
-                .lineSpacing(2)
         }
     }
 }
 
-// MARK: - Tela 6: EntregasLeve te dá as boas-vindas!
+// MARK: - Boas-vindas
 struct WelcomeSplashView: View {
     @EnvironmentObject var store: EntregasStore
     @State private var pulse = false
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top bar idêntico ao modelo
             HStack {
                 HStack(spacing: 6) {
                     Circle().fill(ELColors.graphite800).frame(width: 10, height: 10)
                     Text("Localização atual")
                         .font(.el(14, weight: .medium))
                         .foregroundColor(ELColors.ink)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(ELColors.muted)
                 }
                 Spacer()
                 HStack(spacing: 6) {
-                    Image(systemName: "bell")
-                        .font(.system(size: 15))
-                        .foregroundColor(ELColors.ink)
-                    Text("Caixa de entrada")
-                        .font(.el(13, weight: .medium))
-                        .foregroundColor(ELColors.ink)
+                    Image(systemName: "bell").font(.system(size: 15))
+                    Text("Caixa de entrada").font(.el(13, weight: .medium))
                 }
+                .foregroundColor(ELColors.ink)
             }
             .padding(.horizontal, 20)
             .padding(.top, 14)
@@ -533,7 +1035,6 @@ struct WelcomeSplashView: View {
             .padding(.top, 16)
 
             Divider().background(ELColors.lineSoft).padding(.top, 10)
-
             Spacer()
 
             VStack(spacing: 14) {
@@ -542,7 +1043,7 @@ struct WelcomeSplashView: View {
                     .foregroundColor(ELColors.mutedLight)
                     .multilineTextAlignment(.center)
 
-                Text("Personalizando sua experiência...")
+                Text(store.accountRole == .driver ? "Preparando modo Entregador..." : "Personalizando sua experiência...")
                     .font(.el(15, weight: .regular))
                     .foregroundColor(ELColors.mutedLight)
 
@@ -556,7 +1057,6 @@ struct WelcomeSplashView: View {
 
             Spacer()
 
-            // Floating Tab Bar preview (como na imagem)
             FloatingTabBarPreview(selectedTab: .home)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 12)
@@ -567,33 +1067,4 @@ struct WelcomeSplashView: View {
             store.advanceFromWelcomeSplash()
         }
     }
-}
-
-// MARK: - Helpers compartilhados dos botões inferiores
-private func circleBackButton(action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        Image(systemName: "arrow.left")
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundColor(ELColors.ink)
-            .frame(width: 48, height: 48)
-            .background(ELColors.surfaceSoft)
-            .clipShape(Circle())
-    }
-}
-
-private func pillNextButton(enabled: Bool, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        HStack(spacing: 8) {
-            Text("Avançar")
-                .font(.el(15, weight: .semibold))
-            Image(systemName: "arrow.right")
-                .font(.system(size: 14, weight: .semibold))
-        }
-        .foregroundColor(enabled ? .white : ELColors.mutedLight)
-        .padding(.horizontal, 20)
-        .frame(height: 48)
-        .background(enabled ? ELColors.graphite900 : ELColors.surfaceSoft)
-        .clipShape(Capsule())
-    }
-    .disabled(!enabled)
 }

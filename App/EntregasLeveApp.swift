@@ -11,10 +11,26 @@ struct EntregasLeveApp: App {
 
                 Group {
                     switch store.flowStep {
-                    case .login:
-                        WelcomeLoginView()
-                    case .confirmInfo:
-                        ConfirmInfoView()
+                    case .loginEmail:
+                        LoginEmailStepView()
+                    case .loginPassword:
+                        LoginPasswordStepView()
+                    case .registerRole:
+                        RegisterRoleStepView()
+                    case .registerName:
+                        RegisterNameStepView()
+                    case .registerCPF:
+                        RegisterCPFStepView()
+                    case .registerEmail:
+                        RegisterEmailStepView()
+                    case .registerTransport:
+                        RegisterTransportStepView()
+                    case .registerFacialPhoto:
+                        RegisterFacialPhotoStepView()
+                    case .registerTransportPhoto:
+                        RegisterTransportPhotoStepView()
+                    case .registerPassword:
+                        RegisterPasswordStepView()
                     case .acceptTerms:
                         AcceptTermsView()
                     case .pushPermission:
