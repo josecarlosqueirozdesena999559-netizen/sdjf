@@ -5,6 +5,8 @@ workflows:
     instance_type: mac_mini_m2
 
     environment:
+      groups:
+        - mapbox
       vars:
         XCODE_PROJECT: "JuntoApp.xcodeproj"
         XCODE_SCHEME: "JuntoApp"
@@ -17,6 +19,10 @@ workflows:
             brew install xcodegen
           fi
           xcodegen generate
+          if [ -n "${MAPBOX_ACCESS_TOKEN:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Set :MAPBOX_ACCESS_TOKEN $MAPBOX_ACCESS_TOKEN" Resources/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :MAPBOX_ACCESS_TOKEN string $MAPBOX_ACCESS_TOKEN" Resources/Info.plist
+          fi
 
       - name: Build iOS Simulator .app for Appetize.io
         script: |
@@ -70,6 +76,8 @@ workflows:
       app_store_connect: "Codemagicfds"
 
     environment:
+      groups:
+        - mapbox
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.achou.com
@@ -86,6 +94,10 @@ workflows:
             brew install xcodegen
           fi
           xcodegen generate
+          if [ -n "${MAPBOX_ACCESS_TOKEN:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Set :MAPBOX_ACCESS_TOKEN $MAPBOX_ACCESS_TOKEN" Resources/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :MAPBOX_ACCESS_TOKEN string $MAPBOX_ACCESS_TOKEN" Resources/Info.plist
+          fi
 
       - name: Set up keychain
         script: |
