@@ -2,25 +2,45 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-// MARK: - Botão Voltar no topo (idêntico aos modelos enviados)
+// MARK: - Botão Voltar só com ícone (limpo e responsivo)
 private struct TopBackPillButton: View {
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 13, weight: .semibold))
-                Text("Voltar")
-                    .font(.el(13.5, weight: .medium))
-            }
-            .foregroundColor(ELColors.ink)
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .background(ELColors.surface)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(ELColors.line, lineWidth: 1))
+            Image(systemName: "arrow.left")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(ELColors.ink)
+                .frame(width: 42, height: 42)
+                .background(ELColors.surfaceSoft)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(ELColors.line, lineWidth: 1))
         }
+        .accessibilityLabel("Voltar")
+    }
+}
+
+// MARK: - Container responsivo (adapta iPhone SE até iPad)
+private struct ResponsiveStepContainer<Content: View>: View {
+    let content: () -> Content
+
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    content()
+                }
+                .padding(.horizontal, geo.size.width > 500 ? 32 : 22)
+                .frame(maxWidth: 540, alignment: .leading)
+                .frame(minHeight: geo.size.height, alignment: .top)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(ELColors.surface.ignoresSafeArea())
     }
 }
 
@@ -94,63 +114,70 @@ struct LoginEmailStepView: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                DeliveryRouteHeroIllustration()
-                    .frame(height: 195)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-
+        GeometryReader { geo in
+            let heroH = min(215, max(145, geo.size.height * 0.25))
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Qual é o seu e-mail?")
-                        .font(.el(28, weight: .bold))
-                        .foregroundColor(ELColors.ink)
-                        .padding(.top, 24)
+                    DeliveryRouteHeroIllustration()
+                        .frame(height: heroH)
+                        .frame(maxWidth: .infinity)
+                        .clipped()
 
-                    Text("Use os dados da sua conta.")
-                        .font(.el(15, weight: .regular))
-                        .foregroundColor(ELColors.muted)
-                        .padding(.top, 6)
-                        .padding(.bottom, 22)
-
-                    StepInputBox(
-                        label: "E-mail",
-                        placeholder: "nome@exemplo.com",
-                        text: $store.emailText,
-                        keyboard: .emailAddress
-                    )
-                    .padding(.bottom, 16)
-
-                    PrimaryStepButton(title: "Continuar") {
-                        if !isValidEmail {
-                            store.showToast("Informe um e-mail válido.")
-                            return
-                        }
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            store.flowStep = .loginPassword
-                        }
-                    }
-
-                    Button {
-                        store.emailText = ""
-                        store.passwordText = ""
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            store.flowStep = .registerRole
-                        }
-                    } label: {
-                        Text("Criar conta")
-                            .font(.el(14.5, weight: .medium))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Qual é o seu e-mail?")
+                            .font(.el(26, weight: .bold))
                             .foregroundColor(ELColors.ink)
-                            .underline()
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 18)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 22)
+
+                        Text("Use os dados da sua conta.")
+                            .font(.el(15, weight: .regular))
+                            .foregroundColor(ELColors.muted)
+                            .padding(.top, 6)
+                            .padding(.bottom, 22)
+
+                        StepInputBox(
+                            label: "E-mail",
+                            placeholder: "nome@exemplo.com",
+                            text: $store.emailText,
+                            keyboard: .emailAddress
+                        )
+                        .padding(.bottom, 16)
+
+                        PrimaryStepButton(title: "Continuar") {
+                            if !isValidEmail {
+                                store.showToast("Informe um e-mail válido.")
+                                return
+                            }
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                store.flowStep = .loginPassword
+                            }
+                        }
+
+                        Button {
+                            store.emailText = ""
+                            store.passwordText = ""
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                store.flowStep = .registerRole
+                            }
+                        } label: {
+                            Text("Criar conta")
+                                .font(.el(14.5, weight: .medium))
+                                .foregroundColor(ELColors.ink)
+                                .underline()
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 18)
+                        }
                     }
+                    .padding(.horizontal, geo.size.width > 500 ? 32 : 22)
+                    .frame(maxWidth: 540, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 28)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 28)
+                .frame(minHeight: geo.size.height, alignment: .top)
             }
         }
-        .background(ELColors.surface)
+        .background(ELColors.surface.ignoresSafeArea())
     }
 }
 

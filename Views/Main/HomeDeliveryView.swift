@@ -178,6 +178,8 @@ struct HomeDeliveryView: View {
 
                 Spacer().frame(height: 96)
             }
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
         .background(ELColors.surface)
         .onAppear {
@@ -311,6 +313,8 @@ struct DriverHomeView: View {
                 Spacer().frame(height: 96)
             }
             .padding(.horizontal, 20)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
         .background(ELColors.surface)
     }

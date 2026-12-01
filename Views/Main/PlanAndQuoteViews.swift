@@ -275,19 +275,23 @@ struct QuoteMapScreen: View {
                 Spacer()
             }
 
-            // Bottom Sheet conforme o estágio
-            if store.routeUnavailable {
-                unavailableBottomSheet
-            } else {
-                switch store.trackingStage {
-                case .quote:
-                    chooseDeliveryBottomSheet
-                case .searchingDriver:
-                    searchingDriverBottomSheet
-                case .driverAssigned, .onTheWay, .delivered:
-                    liveTrackingBottomSheet
+            // Bottom Sheet conforme o estágio (responsivo para iPhone e iPad)
+            Group {
+                if store.routeUnavailable {
+                    unavailableBottomSheet
+                } else {
+                    switch store.trackingStage {
+                    case .quote:
+                        chooseDeliveryBottomSheet
+                    case .searchingDriver:
+                        searchingDriverBottomSheet
+                    case .driverAssigned, .onTheWay, .delivered:
+                        liveTrackingBottomSheet
+                    }
                 }
             }
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
         .onAppear {
             resetCamera()
