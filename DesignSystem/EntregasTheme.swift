@@ -123,101 +123,125 @@ struct EntregaLeveWordmark: View {
     }
 }
 
-// MARK: - Ilustração Topo Login (Rota Isométrica + Veículo de Entrega)
+// MARK: - Ilustração Topo Login Original EntregaLeve (Cidade minimalista P&B + Rota Loja -> Casa + Bike)
 struct DeliveryRouteHeroIllustration: View {
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
+
             ZStack {
-                // Fundo mapa claro estilo SISTE-Claro
-                ELColors.canvas
+                LinearGradient(
+                    colors: [ELColors.canvas, ELColors.surface],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
 
-                // Blocos de mapa suaves
-                Path { p in
-                    p.move(to: CGPoint(x: 0, y: h * 0.25))
-                    p.addLine(to: CGPoint(x: w * 0.45, y: 0))
-                    p.addLine(to: CGPoint(x: w, y: h * 0.35))
-                    p.addLine(to: CGPoint(x: w * 0.55, y: h))
-                    p.closeSubpath()
+                // Horizonte minimalista da cidade em cinza bem suave
+                HStack(alignment: .bottom, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 28, height: 52)
+                    RoundedRectangle(cornerRadius: 4).fill(ELColors.surfaceActive).frame(width: 40, height: 84)
+                    RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 24, height: 44)
+                    Spacer()
+                    RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 34, height: 64)
+                    RoundedRectangle(cornerRadius: 4).fill(ELColors.surfaceActive).frame(width: 46, height: 92)
+                    RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 26, height: 48)
                 }
-                .fill(ELColors.surfaceSoft)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 34)
+                .frame(maxHeight: .infinity, alignment: .bottom)
 
-                // Faixa diagonal grafite no canto superior direito (como no modelo)
+                // Linha do chão limpa
+                Rectangle()
+                    .fill(ELColors.line)
+                    .frame(height: 1.5)
+                    .padding(.horizontal, 24)
+                    .offset(y: h * 0.24)
+
+                // Trilha curva tracejada conectando Loja -> Entregador -> Destino
                 Path { p in
-                    p.move(to: CGPoint(x: w * 0.52, y: 0))
-                    p.addLine(to: CGPoint(x: w, y: 0))
-                    p.addLine(to: CGPoint(x: w, y: h * 0.42))
-                    p.closeSubpath()
+                    p.move(to: CGPoint(x: w * 0.17, y: h * 0.56))
+                    p.addQuadCurve(
+                        to: CGPoint(x: w * 0.83, y: h * 0.56),
+                        control: CGPoint(x: w * 0.50, y: h * 0.22)
+                    )
                 }
-                .fill(ELColors.graphite900)
+                .stroke(
+                    ELColors.graphite800.opacity(0.45),
+                    style: StrokeStyle(lineWidth: 2.2, lineCap: .round, dash: [6, 6])
+                )
 
-                // Ruas do mapa
-                Group {
-                    Path { p in
-                        p.move(to: CGPoint(x: w * 0.08, y: h * 0.72))
-                        p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.14))
-                        p.move(to: CGPoint(x: w * 0.18, y: h * 0.18))
-                        p.addLine(to: CGPoint(x: w * 0.85, y: h * 0.78))
-                        p.move(to: CGPoint(x: w * 0.32, y: h * 0.92))
-                        p.addLine(to: CGPoint(x: w * 0.92, y: h * 0.42))
+                // Origem: Loja Parceira
+                VStack(spacing: 4) {
+                    ZStack {
+                        Circle()
+                            .fill(ELColors.surface)
+                            .frame(width: 46, height: 46)
+                            .overlay(Circle().stroke(ELColors.line, lineWidth: 1.5))
+                            .shadow(color: ELColors.graphite950.opacity(0.08), radius: 6, y: 2)
+
+                        Image(systemName: "storefront")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
                     }
-                    .stroke(Color.white, lineWidth: 9)
+                    Text("Loja")
+                        .font(.el(10.5, weight: .semibold))
+                        .foregroundColor(ELColors.muted)
                 }
+                .position(x: w * 0.17, y: h * 0.62)
 
-                // Linha de rota ativa em grafite escuro
-                Path { p in
-                    p.move(to: CGPoint(x: w * 0.42, y: h * 0.32))
-                    p.addLine(to: CGPoint(x: w * 0.29, y: h * 0.46))
-                    p.addLine(to: CGPoint(x: w * 0.63, y: h * 0.80))
+                // Destino: Cliente
+                VStack(spacing: 4) {
+                    ZStack {
+                        Circle()
+                            .fill(ELColors.surface)
+                            .frame(width: 46, height: 46)
+                            .overlay(Circle().stroke(ELColors.line, lineWidth: 1.5))
+                            .shadow(color: ELColors.graphite950.opacity(0.08), radius: 6, y: 2)
+
+                        Image(systemName: "house.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
+                    }
+                    Text("Você")
+                        .font(.el(10.5, weight: .semibold))
+                        .foregroundColor(ELColors.muted)
                 }
-                .stroke(ELColors.graphite950, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                .position(x: w * 0.83, y: h * 0.62)
 
-                // Pino de destino
-                ZStack {
-                    Ellipse()
-                        .fill(ELColors.graphite900.opacity(0.22))
-                        .frame(width: 28, height: 12)
-                        .offset(x: 10, y: 18)
+                // Centro: Entregador de bicicleta + linhas de velocidade + pacote
+                VStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Capsule().fill(ELColors.graphite900).frame(width: 18, height: 2.5)
+                            Capsule().fill(ELColors.mutedLight).frame(width: 12, height: 2.5)
+                        }
 
-                    VStack(spacing: 0) {
                         ZStack {
                             Circle()
                                 .fill(ELColors.graphite950)
-                                .frame(width: 28, height: 28)
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 10, height: 10)
+                                .frame(width: 68, height: 68)
+                                .shadow(color: ELColors.graphite950.opacity(0.18), radius: 12, y: 5)
+
+                            Image(systemName: "bicycle")
+                                .font(.system(size: 28, weight: .semibold))
+                                .foregroundColor(.white)
                         }
-                        TrianglePointer()
-                            .fill(ELColors.graphite950)
-                            .frame(width: 14, height: 10)
-                            .offset(y: -3)
+                        .overlay(alignment: .topTrailing) {
+                            ZStack {
+                                Circle()
+                                    .fill(ELColors.surface)
+                                    .frame(width: 24, height: 24)
+                                    .overlay(Circle().stroke(ELColors.graphite950, lineWidth: 1.5))
+                                Image(systemName: "shippingbox.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundColor(ELColors.graphite950)
+                            }
+                            .offset(x: 4, y: -4)
+                        }
                     }
                 }
-                .position(x: w * 0.42, y: h * 0.23)
-
-                // Veículo / Entrega leve na rota
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(ELColors.graphite900.opacity(0.25))
-                        .frame(width: 58, height: 22)
-                        .rotationEffect(.degrees(26))
-                        .offset(x: 8, y: 10)
-
-                    HStack(spacing: 4) {
-                        Image(systemName: "bicycle")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundColor(ELColors.graphite900)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(Color.white)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(ELColors.line, lineWidth: 1.5))
-                    .shadow(color: ELColors.graphite950.opacity(0.14), radius: 6, y: 3)
-                }
-                .position(x: w * 0.56, y: h * 0.68)
+                .position(x: w * 0.50, y: h * 0.44)
             }
         }
     }
