@@ -122,23 +122,7 @@ struct HomeDeliveryView: View {
                         ForEach(Array(store.partnerStores.enumerated()), id: \.element.id) { idx, partner in
                             VStack(spacing: 8) {
                                 ZStack(alignment: .top) {
-                                    Circle()
-                                        .fill(ELColors.surfaceSoft)
-                                        .frame(width: 74, height: 74)
-                                        .overlay(
-                                            Image(idx % 2 == 0 ? "BannerParcel" : "BannerHandoff")
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(width: 74, height: 74)
-                                                .clipShape(Circle())
-                                                .opacity(0.22)
-                                        )
-                                        .overlay(
-                                            Image(systemName: partner.icon)
-                                                .font(.system(size: 24, weight: .medium))
-                                                .foregroundColor(ELColors.ink)
-                                        )
-                                        .overlay(Circle().stroke(ELColors.line, lineWidth: 1))
+                                    SitePartnerAvatarView(index: idx, size: 74)
 
                                     if idx == 0 {
                                         Text("Parceiro")
@@ -156,12 +140,41 @@ struct HomeDeliveryView: View {
                                     .font(.el(12.5, weight: .medium))
                                     .foregroundColor(ELColors.ink)
                                     .lineLimit(1)
-                                    .frame(width: 78)
+                                    .frame(width: 82)
                             }
                         }
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 14)
+                }
+
+                // O que entregamos no centro (padronizado com o site)
+                Text("O que entregamos no centro")
+                    .font(.el(18, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        siteServiceCard(
+                            title: "Comidas e bebidas",
+                            subtitle: "Restaurantes, lanchonetes e adegas com retirada ágil.",
+                            kind: 0
+                        )
+                        siteServiceCard(
+                            title: "Roupas e lojas",
+                            subtitle: "Peças do comércio local levadas direto até o cliente.",
+                            kind: 1
+                        )
+                        siteServiceCard(
+                            title: "Qualquer encomenda",
+                            subtitle: "Documentos, chaves e pacotes de bike ou moto.",
+                            kind: 2
+                        )
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
                 }
 
                 // Banners com rolagem horizontal (usando imagens do site)
@@ -198,6 +211,31 @@ struct HomeDeliveryView: View {
         .background(ELColors.surface)
         .onAppear {
             store.requestCurrentLocation()
+        }
+    }
+
+    private func siteServiceCard(title: String, subtitle: String, kind: Int) -> some View {
+        Button {
+            store.showPlanDeliverySheet = true
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title)
+                        .font(.el(15.5, weight: .bold))
+                        .foregroundColor(.white)
+                    Text(subtitle)
+                        .font(.el(12, weight: .regular))
+                        .foregroundColor(Color.white.opacity(0.72))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                SiteServiceArtView(kind: kind)
+            }
+            .padding(16)
+            .frame(width: 268, height: 108)
+            .background(Color(red: 0.114, green: 0.122, blue: 0.118))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
         }
     }
 
@@ -241,99 +279,217 @@ struct HomeDeliveryView: View {
     }
 }
 
-// MARK: - Tela do Lojista (Despachar entregas para clientes)
+// MARK: - Tela do Lojista (Painel próprio para despachar pedidos da loja)
 struct MerchantHomeView: View {
     @EnvironmentObject var store: EntregasStore
+    @State private var selectedItemType: String = "Comida ou bebida"
+    private let itemTypes = ["Comida ou bebida", "Roupas e acessórios", "Qualquer encomenda", "Documento"]
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
+                // Topo da Loja + Localização Real
                 HStack(spacing: 12) {
-                    Image(systemName: "storefront")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 42, height: 42)
-                        .background(ELColors.graphite950)
-                        .clipShape(Circle())
+                    ZStack {
+                        Circle()
+                            .fill(ELColors.graphite950)
+                            .frame(width: 46, height: 46)
+                        Image(systemName: "storefront.fill")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(ELSiteGradients.coral)
+                    }
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Modo Lojista")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.fullName.isEmpty ? "Minha Loja · Entrega Leve" : store.fullName)
                             .font(.el(18, weight: .bold))
                             .foregroundColor(ELColors.ink)
-                        Text(store.currentStreetName)
-                            .font(.el(12.5, weight: .regular))
-                            .foregroundColor(ELColors.muted)
-                            .lineLimit(1)
+                        Button {
+                            store.requestCurrentLocation()
+                        } label: {
+                            HStack(spacing: 5) {
+                                CleanLocationPinIcon(size: 13, inverted: true)
+                                Text(store.currentStreetName)
+                                    .font(.el(12.5, weight: .medium))
+                                    .foregroundColor(ELColors.muted)
+                                    .lineLimit(1)
+                            }
+                        }
                     }
                     Spacer()
+
+                    Button {
+                        store.showInboxSheet = true
+                    } label: {
+                        Image(systemName: "bell")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundColor(ELColors.ink)
+                            .frame(width: 38, height: 38)
+                            .background(ELColors.surfaceSoft)
+                            .clipShape(Circle())
+                    }
                 }
                 .padding(.top, 14)
 
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Envios hoje")
-                            .font(.el(12, weight: .medium))
-                            .foregroundColor(ELColors.mutedLight)
-                        Text("\(store.orders.count)")
-                            .font(.el(24, weight: .bold))
-                            .foregroundColor(.white)
+                if store.needsLocationPermission {
+                    Button {
+                        store.requestCurrentLocation()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "location.circle.fill")
+                                .font(.system(size: 16))
+                            Text("Permitir localização da loja para entregas")
+                                .font(.el(12.5, weight: .semibold))
+                            Spacer()
+                            Text("Ativar")
+                                .font(.el(12, weight: .bold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(ELColors.graphite950)
+                                .foregroundColor(.white)
+                                .clipShape(Capsule())
+                        }
+                        .foregroundColor(ELColors.ink)
+                        .padding(10)
+                        .background(ELColors.surfaceSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ELColors.line, lineWidth: 1))
                     }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 4) {
-                        Text("Parceiros ativos")
-                            .font(.el(12, weight: .medium))
-                            .foregroundColor(ELColors.mutedLight)
-                        Text("\(store.partnerStores.count)")
-                            .font(.el(24, weight: .bold))
+                }
+
+                // Card de Despacho da Loja (exclusivo do Lojista)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Despachar novo pedido")
+                            .font(.el(17, weight: .bold))
                             .foregroundColor(.white)
+                        Spacer()
+                        Text("Loja aberta")
+                            .font(.el(11.5, weight: .semibold))
+                            .foregroundColor(Color(red: 0.37, green: 0.88, blue: 0.65))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.10))
+                            .clipShape(Capsule())
+                    }
+
+                    Text("Retirada automática no endereço da loja e código de confirmação para o cliente.")
+                        .font(.el(12.5, weight: .regular))
+                        .foregroundColor(Color.white.opacity(0.75))
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(itemTypes, id: \.self) { type in
+                                let active = selectedItemType == type
+                                Button {
+                                    selectedItemType = type
+                                } label: {
+                                    Text(type)
+                                        .font(.el(12, weight: .semibold))
+                                        .foregroundColor(active ? ELColors.ink : .white)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 32)
+                                        .background(active ? Color.white : Color.white.opacity(0.12))
+                                        .clipShape(Capsule())
+                                }
+                            }
+                        }
+                    }
+
+                    Button {
+                        store.showPlanDeliverySheet = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "mappin.and.ellipse")
+                                .font(.system(size: 16, weight: .semibold))
+                            Text("Informar cliente e destino")
+                                .font(.el(15.5, weight: .bold))
+                            Spacer()
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .foregroundColor(ELColors.ink)
+                        .padding(.horizontal, 18)
+                        .frame(height: 50)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }
                 .padding(18)
-                .background(ELColors.graphite950)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .background(Color(red: 0.114, green: 0.122, blue: 0.118))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
 
-                Button {
-                    store.showPlanDeliverySheet = true
-                } label: {
-                    HStack {
-                        Image(systemName: "bicycle")
-                            .font(.system(size: 18, weight: .semibold))
-                        Text("Enviar pedido para cliente")
-                            .font(.el(16, weight: .bold))
-                        Spacer()
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 15, weight: .semibold))
+                // Resumo do dia do Lojista
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Pedidos enviados")
+                            .font(.el(12, weight: .medium))
+                            .foregroundColor(ELColors.muted)
+                        Text("\(store.orders.count)")
+                            .font(.el(22, weight: .bold))
+                            .foregroundColor(ELColors.ink)
                     }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 20)
-                    .frame(height: 54)
-                    .background(ELColors.graphite950)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(ELColors.surfaceSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Veículo padrão")
+                            .font(.el(12, weight: .medium))
+                            .foregroundColor(ELColors.muted)
+                        Text(store.selectedTransportChoice.rawValue)
+                            .font(.el(18, weight: .bold))
+                            .foregroundColor(ELColors.ink)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(ELColors.surfaceSoft)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
 
-                Text("Últimos envios da loja")
+                Text("Pedidos despachados pela loja")
                     .font(.el(16, weight: .bold))
                     .foregroundColor(ELColors.ink)
 
-                ForEach(store.orders) { order in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(order.destinationTitle)
-                                .font(.el(14.5, weight: .semibold))
-                                .foregroundColor(ELColors.ink)
-                            Text("\(order.tierName) · \(order.statusText)")
-                                .font(.el(12.5, weight: .regular))
-                                .foregroundColor(ELColors.muted)
-                        }
-                        Spacer()
-                        Text(order.priceText)
-                            .font(.el(15, weight: .bold))
+                if store.orders.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "shippingbox")
+                            .font(.system(size: 26))
+                            .foregroundColor(ELColors.muted)
+                        Text("Nenhum pedido despachado ainda")
+                            .font(.el(14.5, weight: .semibold))
                             .foregroundColor(ELColors.ink)
+                        Text("Toque em \"Informar cliente e destino\" acima para enviar uma entrega real.")
+                            .font(.el(12.5, weight: .regular))
+                            .foregroundColor(ELColors.muted)
+                            .multilineTextAlignment(.center)
                     }
-                    .padding(14)
-                    .background(ELColors.canvas)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(ELColors.line, lineWidth: 1))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+                    .padding(.horizontal, 16)
+                    .background(ELColors.surfaceSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                } else {
+                    ForEach(store.orders) { order in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(order.destinationTitle)
+                                    .font(.el(14.5, weight: .semibold))
+                                    .foregroundColor(ELColors.ink)
+                                Text("\(order.tierName) · \(order.statusText)")
+                                    .font(.el(12.5, weight: .regular))
+                                    .foregroundColor(ELColors.muted)
+                            }
+                            Spacer()
+                            Text(order.priceText)
+                                .font(.el(15, weight: .bold))
+                                .foregroundColor(ELColors.ink)
+                        }
+                        .padding(14)
+                        .background(ELColors.canvas)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(ELColors.line, lineWidth: 1))
+                    }
                 }
 
                 Spacer().frame(height: 96)
@@ -343,6 +499,9 @@ struct MerchantHomeView: View {
             .frame(maxWidth: .infinity)
         }
         .background(ELColors.surface)
+        .onAppear {
+            store.requestCurrentLocation()
+        }
     }
 }
 

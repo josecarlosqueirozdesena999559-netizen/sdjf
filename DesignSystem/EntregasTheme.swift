@@ -312,3 +312,327 @@ struct GlobalKeyboardDismissInstaller: UIViewRepresentable {
         }
     }
 }
+
+// MARK: - Paleta 3D Flat do Site (SISTE-Claro)
+enum ELSiteGradients {
+    static let coral = LinearGradient(
+        colors: [Color(red: 1.0, green: 0.54, blue: 0.38), Color(red: 0.85, green: 0.31, blue: 0.18)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+    static let whiteSilver = LinearGradient(
+        colors: [.white, Color(red: 0.87, green: 0.89, blue: 0.90)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let darkGraphite = LinearGradient(
+        colors: [Color(red: 0.30, green: 0.33, blue: 0.36), Color(red: 0.12, green: 0.14, blue: 0.16)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let emerald = LinearGradient(
+        colors: [Color(red: 0.37, green: 0.88, blue: 0.65), Color(red: 0.12, green: 0.62, blue: 0.40)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+    static let gold = LinearGradient(
+        colors: [Color(red: 1.0, green: 0.88, blue: 0.54), Color(red: 0.92, green: 0.65, blue: 0.16)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+}
+
+// MARK: - Animação da Tela Inicial (Loja -> Bike & Moto -> Cliente) no padrão do Site
+struct WelcomeDeliveryRouteAnimation: View {
+    @State private var travel: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let leftX: CGFloat = 40
+            let rightX: CGFloat = max(leftX + 80, w - 40)
+            let span = rightX - leftX
+            let bikeX = leftX + span * min(1, travel)
+            let motoProgress = (travel + 0.48).truncatingRemainder(dividingBy: 1.0)
+            let motoX = leftX + span * motoProgress
+
+            ZStack {
+                // Disco de base suave (sem fundo preto)
+                RoundedRectangle(cornerRadius: 22)
+                    .fill(Color(red: 0.96, green: 0.96, blue: 0.97))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22)
+                            .stroke(ELColors.line, lineWidth: 1)
+                    )
+
+                // Linha tracejada da rota
+                Path { p in
+                    p.move(to: CGPoint(x: leftX + 22, y: 74))
+                    p.addCurve(
+                        to: CGPoint(x: rightX - 22, y: 74),
+                        control1: CGPoint(x: leftX + span * 0.35, y: 42),
+                        control2: CGPoint(x: leftX + span * 0.65, y: 104)
+                    )
+                }
+                .stroke(
+                    Color(red: 0.80, green: 0.82, blue: 0.85),
+                    style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 6])
+                )
+
+                // Loja (origem)
+                VStack(spacing: 4) {
+                    ZStack {
+                        Circle()
+                            .fill(Color(red: 0.11, green: 0.12, blue: 0.12))
+                            .frame(width: 54, height: 54)
+                            .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+                        Image(systemName: "storefront.fill")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(ELSiteGradients.coral)
+                    }
+                    Text("Loja")
+                        .font(.el(11, weight: .semibold))
+                        .foregroundColor(ELColors.muted)
+                }
+                .position(x: leftX, y: 76)
+
+                // Cliente / Pin 3D (destino)
+                VStack(spacing: 4) {
+                    PinRouteDiscArt(size: 56)
+                    Text("Cliente")
+                        .font(.el(11, weight: .semibold))
+                        .foregroundColor(ELColors.muted)
+                }
+                .position(x: rightX, y: 76)
+
+                // Bicicleta animada na rota
+                ZStack {
+                    Circle()
+                        .fill(ELSiteGradients.emerald)
+                        .frame(width: 34, height: 34)
+                        .shadow(color: Color(red: 0.12, green: 0.62, blue: 0.40).opacity(0.32), radius: 5, y: 2)
+                    Image(systemName: "bicycle")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                .position(x: bikeX, y: 58)
+
+                // Moto animada na rota
+                ZStack {
+                    Circle()
+                        .fill(ELSiteGradients.coral)
+                        .frame(width: 34, height: 34)
+                        .shadow(color: Color(red: 0.85, green: 0.31, blue: 0.18).opacity(0.32), radius: 5, y: 2)
+                    Image(systemName: "figure.outdoor.cycle")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                .position(x: motoX, y: 88)
+            }
+        }
+        .frame(height: 142)
+        .onAppear {
+            withAnimation(.linear(duration: 4.2).repeatForever(autoreverses: false)) {
+                travel = 1.0
+            }
+        }
+    }
+}
+
+// MARK: - Avatares das Lojas Parceiras (mesmo estilo 3D do SISTE-Claro)
+struct SitePartnerAvatarView: View {
+    let index: Int
+    var size: CGFloat = 74
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color(red: 0.114, green: 0.122, blue: 0.118)) // #1d1f1e
+                .frame(width: size, height: size)
+
+            Circle()
+                .fill(Color(red: 0.153, green: 0.161, blue: 0.157)) // #272928
+                .frame(width: size * 0.72, height: size * 0.72)
+
+            partnerArt
+        }
+        .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+    }
+
+    @ViewBuilder
+    private var partnerArt: some View {
+        switch index % 8 {
+        case 0: // Sabor do Centro (Burger)
+            VStack(spacing: 2.5) {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(ELSiteGradients.coral)
+                    .frame(width: size * 0.40, height: size * 0.14)
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(ELSiteGradients.gold)
+                    .frame(width: size * 0.44, height: size * 0.07)
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(ELSiteGradients.whiteSilver)
+                    .frame(width: size * 0.40, height: size * 0.10)
+            }
+        case 1: // Adega Central (Garrafa)
+            ZStack {
+                VStack(spacing: 0) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(ELSiteGradients.gold)
+                        .frame(width: size * 0.10, height: size * 0.06)
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(ELSiteGradients.whiteSilver)
+                        .frame(width: size * 0.14, height: size * 0.12)
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(ELSiteGradients.whiteSilver)
+                        .frame(width: size * 0.28, height: size * 0.30)
+                }
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(ELSiteGradients.coral)
+                    .frame(width: size * 0.22, height: size * 0.13)
+                    .offset(y: size * 0.08)
+            }
+        case 2: // Moda & Estilo (Camiseta)
+            Image(systemName: "tshirt.fill")
+                .font(.system(size: size * 0.40, weight: .bold))
+                .foregroundStyle(ELSiteGradients.whiteSilver)
+        case 3: // Açaí Mix (Copo)
+            ZStack {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(ELSiteGradients.coral)
+                    .frame(width: size * 0.30, height: size * 0.36)
+                    .offset(y: size * 0.04)
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(ELSiteGradients.whiteSilver)
+                    .frame(width: size * 0.36, height: size * 0.07)
+                    .offset(y: -size * 0.14)
+                Circle()
+                    .fill(ELSiteGradients.gold)
+                    .frame(width: size * 0.14, height: size * 0.14)
+                    .offset(y: size * 0.05)
+            }
+        case 4: // Boutique Sol (Sacola)
+            ZStack {
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(ELSiteGradients.whiteSilver, lineWidth: 3)
+                    .frame(width: size * 0.18, height: size * 0.16)
+                    .offset(y: -size * 0.14)
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(ELSiteGradients.coral)
+                    .frame(width: size * 0.38, height: size * 0.32)
+                    .offset(y: size * 0.05)
+                RoundedRectangle(cornerRadius: 2.5)
+                    .fill(ELSiteGradients.whiteSilver)
+                    .frame(width: size * 0.16, height: size * 0.10)
+                    .offset(y: size * 0.06)
+            }
+        case 5: // Pão Quente
+            RoundedRectangle(cornerRadius: 12)
+                .fill(ELSiteGradients.gold)
+                .frame(width: size * 0.46, height: size * 0.28)
+                .overlay(
+                    HStack(spacing: 5) {
+                        Capsule().fill(Color(red: 0.78, green: 0.55, blue: 0.11)).frame(width: 2.5, height: 10)
+                        Capsule().fill(Color(red: 0.78, green: 0.55, blue: 0.11)).frame(width: 2.5, height: 12)
+                        Capsule().fill(Color(red: 0.78, green: 0.55, blue: 0.11)).frame(width: 2.5, height: 10)
+                    }
+                )
+        case 6: // Farmácia Vida (Cruz verde)
+            RoundedRectangle(cornerRadius: 10)
+                .fill(ELSiteGradients.whiteSilver)
+                .frame(width: size * 0.42, height: size * 0.42)
+                .overlay(
+                    ZStack {
+                        Capsule().fill(ELSiteGradients.emerald).frame(width: 6, height: size * 0.24)
+                        Capsule().fill(ELSiteGradients.emerald).frame(width: size * 0.24, height: 6)
+                    }
+                )
+        default: // Burger da Praça (Box)
+            VStack(spacing: 1) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(ELSiteGradients.gold)
+                    .frame(width: size * 0.18, height: size * 0.10)
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(ELSiteGradients.coral)
+                    .frame(width: size * 0.44, height: size * 0.08)
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(ELSiteGradients.whiteSilver)
+                    .frame(width: size * 0.38, height: size * 0.22)
+            }
+        }
+    }
+}
+
+// MARK: - Ilustrações 3D "O que entregamos no centro" (SISTE-Claro)
+struct SiteServiceArtView: View {
+    let kind: Int // 0: Comidas, 1: Roupas, 2: Encomenda
+
+    var body: some View {
+        ZStack {
+            switch kind {
+            case 0:
+                HStack(spacing: 4) {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(ELSiteGradients.coral)
+                        .frame(width: 34, height: 28)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(ELSiteGradients.gold)
+                                .frame(width: 24, height: 4)
+                        )
+                    VStack(spacing: 1) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(ELSiteGradients.whiteSilver)
+                            .frame(width: 24, height: 5)
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(ELSiteGradients.whiteSilver)
+                            .frame(width: 20, height: 30)
+                            .overlay(
+                                Rectangle()
+                                    .fill(ELSiteGradients.coral)
+                                    .frame(height: 12)
+                            )
+                    }
+                }
+            case 1:
+                ZStack(alignment: .bottomTrailing) {
+                    Image(systemName: "tshirt.fill")
+                        .font(.system(size: 36, weight: .bold))
+                        .foregroundStyle(ELSiteGradients.whiteSilver)
+                        .offset(x: -8, y: -4)
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(ELSiteGradients.coral)
+                        .frame(width: 24, height: 26)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(ELSiteGradients.whiteSilver)
+                                .frame(width: 10, height: 7)
+                        )
+                        .offset(x: 6, y: 4)
+                }
+            default:
+                ZStack(alignment: .bottomTrailing) {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(ELSiteGradients.coral)
+                        .frame(width: 42, height: 38)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(ELSiteGradients.whiteSilver)
+                                .frame(width: 28, height: 8)
+                                .offset(y: -8)
+                        )
+                    Circle()
+                        .fill(ELSiteGradients.emerald)
+                        .frame(width: 22, height: 22)
+                        .overlay(
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                        )
+                        .offset(x: 6, y: 6)
+                }
+            }
+        }
+        .frame(width: 68, height: 56)
+    }
+}

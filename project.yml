@@ -39,11 +39,11 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSCameraUsageDescription: "O Juntô utiliza a câmera para tirar fotos no chat e escanear comandas e notas fiscais."
-        NSPhotoLibraryUsageDescription: "O Juntô acessa sua biblioteca de fotos para escolher a foto do perfil e capas dos seus rolês."
-        NSMicrophoneUsageDescription: "O Juntô utiliza o microfone para gravar e enviar mensagens de áudio no chat com seus amigos."
-        NSLocationWhenInUseUsageDescription: "O Juntô utiliza sua localização aproximada para exibir pessoas e grupos públicos próximos na sua região."
-        NSContactsUsageDescription: "O Juntô acessa sua agenda de contatos para exibir seus contatos e permitir iniciar conversas rapidamente, como no WhatsApp."
+        NSCameraUsageDescription: "O Entrega Leve utiliza a câmera para foto de perfil e comprovante de entrega."
+        NSPhotoLibraryUsageDescription: "O Entrega Leve acessa sua biblioteca de fotos para escolher a imagem do perfil ou do veículo."
+        NSMicrophoneUsageDescription: "O Entrega Leve utiliza o microfone para mensagens de voz durante o atendimento."
+        NSLocationWhenInUseUsageDescription: "O Entrega Leve utiliza sua localização para identificar sua rua real e calcular entregas próximas."
+        NSContactsUsageDescription: "O Entrega Leve acessa seus contatos para facilitar o envio para destinatários salvos."
         LSApplicationQueriesSchemes:
           - googlegmail
         UIAppFonts:
@@ -55,8 +55,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.achou.com
-        CURRENT_PROJECT_VERSION: 246
-        MARKETING_VERSION: "1.0.60"
+        CURRENT_PROJECT_VERSION: 247
+        MARKETING_VERSION: "1.0.61"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"

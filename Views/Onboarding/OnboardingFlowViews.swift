@@ -115,11 +115,10 @@ struct WelcomeLandingView: View {
 
     var body: some View {
         ResponsiveStepContainer {
-            Spacer().frame(height: 36)
+            Spacer().frame(height: 22)
 
-            PinRouteDiscArt(size: 158)
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, 26)
+            WelcomeDeliveryRouteAnimation()
+                .padding(.bottom, 22)
 
             Text("Venda mais.\nEntregue mais fácil.\nConecte-se ao seu\ncliente.")
                 .font(.el(32, weight: .bold))

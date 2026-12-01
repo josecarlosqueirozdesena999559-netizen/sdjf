@@ -92,6 +92,26 @@ struct PlanDeliverySheetView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
+                    if store.isSearchingAddresses {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Buscando endereços reais...")
+                                .font(.el(13.5, weight: .medium))
+                                .foregroundColor(ELColors.muted)
+                        }
+                        .padding(20)
+                    } else if store.filteredSuggestions.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Digite o endereço de entrega")
+                                .font(.el(14.5, weight: .semibold))
+                                .foregroundColor(ELColors.ink)
+                            Text("Informe rua, número ou ponto de referência para calcular a rota real.")
+                                .font(.el(12.5, weight: .regular))
+                                .foregroundColor(ELColors.muted)
+                        }
+                        .padding(20)
+                    }
+
                     ForEach(store.filteredSuggestions) { suggestion in
                         Button {
                             store.selectDestinationAndOpenQuote(suggestion)
@@ -144,8 +164,8 @@ struct QuoteMapScreen: View {
     @EnvironmentObject var store: EntregasStore
     @Environment(\.dismiss) private var dismiss
     @State private var currentRegion: MKCoordinateRegion = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: -3.7840, longitude: -38.4835),
-        span: MKCoordinateSpan(latitudeDelta: 0.032, longitudeDelta: 0.032)
+        center: CLLocationCoordinate2D(latitude: -6.0455, longitude: -38.4600),
+        span: MKCoordinateSpan(latitudeDelta: 0.018, longitudeDelta: 0.018)
     )
     @State private var searchPulse = false
 

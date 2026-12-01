@@ -30,7 +30,7 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     // Localização atual (rua + número reais via GPS) e Destino
     @Published var currentStreetName: String = "Obtendo localização..."
     @Published var needsLocationPermission: Bool = false
-    @Published var originCoordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: -3.7915, longitude: -38.4860)
+    @Published var originCoordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: -6.0455, longitude: -38.4600)
     @Published var destinationQuery: String = ""
     @Published var liveSearchResults: [AddressSuggestion] = []
     @Published var isSearchingAddresses: Bool = false
@@ -70,128 +70,81 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     private let locationManager = CLLocationManager()
     private var trackingTimer: Timer?
 
-    // Seção "Para você": Lojas Parceiras (cliente compra e manda entregar)
+    // Lojas Parceiras (mesmas do site Entrega Leve)
     let partnerStores: [PartnerStore] = [
         PartnerStore(
-            name: "Farmácia Central",
-            category: "Medicamentos",
-            address: "Av. Washington Soares, 420",
+            name: "Sabor do Centro",
+            category: "Comidas",
+            address: "Centro",
             etaText: "15 min",
-            icon: "cross.case.fill",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7790, longitude: -38.4820)
-        ),
-        PartnerStore(
-            name: "Padaria Bom Dia",
-            category: "Padaria & Café",
-            address: "Rua João Regino, 510",
-            etaText: "12 min",
-            icon: "cup.and.saucer.fill",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7820, longitude: -38.4875)
-        ),
-        PartnerStore(
-            name: "Mercado São José",
-            category: "Mercearia",
-            address: "Rua Garcia Fortunato, 120",
-            etaText: "20 min",
-            icon: "basket.fill",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7740, longitude: -38.4910)
-        ),
-        PartnerStore(
-            name: "Pet Shop Amigo",
-            category: "Pet & Rações",
-            address: "Av. Eng. Santana Jr., 980",
-            etaText: "18 min",
-            icon: "pawprint.fill",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7685, longitude: -38.4840)
-        ),
-        PartnerStore(
-            name: "Lanchonete Centro",
-            category: "Lanches",
-            address: "Rua do Comércio, 88",
-            etaText: "14 min",
             icon: "fork.knife",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7710, longitude: -38.4860)
+            coordinate: CLLocationCoordinate2D(latitude: -6.0455, longitude: -38.4600)
         ),
         PartnerStore(
-            name: "Papelaria Express",
-            category: "Papelaria",
-            address: "Av. Central, 305",
+            name: "Adega Central",
+            category: "Bebidas",
+            address: "Centro",
+            etaText: "12 min",
+            icon: "wineglass.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -6.0462, longitude: -38.4590)
+        ),
+        PartnerStore(
+            name: "Moda & Estilo",
+            category: "Roupas",
+            address: "Centro",
+            etaText: "18 min",
+            icon: "tshirt.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -6.0448, longitude: -38.4612)
+        ),
+        PartnerStore(
+            name: "Açaí Mix",
+            category: "Açaí & Lanches",
+            address: "Centro",
+            etaText: "14 min",
+            icon: "cup.and.saucer.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -6.0470, longitude: -38.4605)
+        ),
+        PartnerStore(
+            name: "Boutique Sol",
+            category: "Acessórios",
+            address: "Centro",
             etaText: "16 min",
-            icon: "doc.text",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7755, longitude: -38.4895)
+            icon: "bag.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -6.0450, longitude: -38.4585)
+        ),
+        PartnerStore(
+            name: "Pão Quente",
+            category: "Padaria",
+            address: "Centro",
+            etaText: "10 min",
+            icon: "takeoutbag.and.cup.and.straw.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -6.0442, longitude: -38.4608)
+        ),
+        PartnerStore(
+            name: "Farmácia Vida",
+            category: "Medicamentos",
+            address: "Centro",
+            etaText: "12 min",
+            icon: "cross.case.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -6.0458, longitude: -38.4620)
+        ),
+        PartnerStore(
+            name: "Burger da Praça",
+            category: "Lanches",
+            address: "Centro",
+            etaText: "15 min",
+            icon: "takeoutbag.and.cup.and.straw.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -6.0466, longitude: -38.4596)
         )
     ]
 
-    @Published var driverJobs: [DriverJobOffer] = [
-        DriverJobOffer(
-            customerName: "Ana Paula",
-            originAddress: "Farmácia Central · Av. Washington Soares, 420",
-            destinationAddress: "Rua João Regino, 973",
-            distanceText: "2,8 km · Bicicleta",
-            earningText: "R$ 9,94",
-            itemLabel: "Pedido Farmácia (1,5 kg)"
-        ),
-        DriverJobOffer(
-            customerName: "Carlos Eduardo",
-            originAddress: "Mercado São José · Rua Garcia Fortunato, 120",
-            destinationAddress: "Shopping Iguatemi Bosque",
-            distanceText: "4,1 km · Moto",
-            earningText: "R$ 14,50",
-            itemLabel: "Sacola de compras"
-        )
-    ]
+    @Published var driverJobs: [DriverJobOffer] = []
 
     @Published var driverOnline: Bool = true
 
-    @Published var orders: [DeliveryOrder] = [
-        DeliveryOrder(
-            destinationTitle: "Newland Washington Soares",
-            originTitle: "Rua João Regino, 973 - Parque",
-            tierName: "Bicicleta",
-            priceText: "R$ 9,94",
-            dateText: "Hoje · 20:13",
-            statusText: "Concluída"
-        ),
-        DeliveryOrder(
-            destinationTitle: "Farmácia Central",
-            originTitle: "Av. Jose Milton De Morais, 329",
-            tierName: "Moto",
-            priceText: "R$ 14,50",
-            dateText: "Ontem · 16:40",
-            statusText: "Entregue"
-        )
-    ]
+    @Published var orders: [DeliveryOrder] = []
 
-    let quickDestinations: [AddressSuggestion] = [
-        AddressSuggestion(
-            title: "Rua João Regino, 973",
-            subtitle: "Parque Manibura · 2,8 km",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7765, longitude: -38.4810),
-            distanceKm: 2.8,
-            isUnavailableArea: false
-        ),
-        AddressSuggestion(
-            title: "Shopping Iguatemi Bosque",
-            subtitle: "Av. Washington Soares, 85 · 4,1 km",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7568, longitude: -38.4893),
-            distanceKm: 4.1,
-            isUnavailableArea: false
-        ),
-        AddressSuggestion(
-            title: "Rua Garcia Fortunato Moreira, 120",
-            subtitle: "Vila Nova · 1,9 km",
-            coordinate: CLLocationCoordinate2D(latitude: -3.7682, longitude: -38.4940),
-            distanceKm: 1.9,
-            isUnavailableArea: false
-        ),
-        AddressSuggestion(
-            title: "Zona Rural / Sem cobertura",
-            subtitle: "Estrada Distrital Km 24 - Área fora de rota",
-            coordinate: CLLocationCoordinate2D(latitude: -3.8120, longitude: -38.5450),
-            distanceKm: 18.0,
-            isUnavailableArea: true
-        )
-    ]
+    let quickDestinations: [AddressSuggestion] = []
 
     override init() {
         super.init()
@@ -302,13 +255,19 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     private func isHighwayOnly(_ text: String) -> Bool {
         let upper = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         if upper.isEmpty { return true }
-        return upper.hasPrefix("CE-") || upper.hasPrefix("CE ") || upper.hasPrefix("BR-") || upper.hasPrefix("BR ")
+        if upper.contains("CE-") || upper.contains("CE ") || upper.contains("BR-") || upper.contains("BR ") || upper.contains("RODOVIA") || upper.hasPrefix("ROD.") || upper.hasPrefix("ROD ") {
+            return true
+        }
+        if upper.range(of: #"\b(CE|BR)\s*-?\s*\d+"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
     }
 
     func reverseGeocodeWithMapbox(lat: Double, lng: Double) async {
         // 1. Tenta Mapbox Geocoding se token configurado
         if !mapboxToken.isEmpty {
-            let urlStr = "https://api.mapbox.com/geocoding/v5/mapbox.places/\(lng),\(lat).json?types=address,neighborhood,place&language=pt&limit=3&access_token=\(mapboxToken)"
+            let urlStr = "https://api.mapbox.com/geocoding/v5/mapbox.places/\(lng),\(lat).json?types=address,neighborhood,place&language=pt&limit=5&access_token=\(mapboxToken)"
             if let url = URL(string: urlStr),
                let (data, _) = try? await URLSession.shared.data(from: url),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -328,13 +287,16 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
         if let place = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lng)).first {
             let street = place.thoroughfare ?? ""
             let num = place.subThoroughfare ?? ""
-            let neighborhood = place.subLocality ?? place.locality ?? ""
+            let neighborhood = place.subLocality ?? ""
+            let city = place.locality ?? ""
             if !street.isEmpty && !isHighwayOnly(street) {
                 self.currentStreetName = !num.isEmpty ? "\(street), \(num)" : street
             } else if !neighborhood.isEmpty && !isHighwayOnly(neighborhood) {
-                self.currentStreetName = neighborhood
-            } else if let city = place.locality, !city.isEmpty {
+                self.currentStreetName = !city.isEmpty ? "\(neighborhood) · \(city)" : neighborhood
+            } else if !city.isEmpty && !isHighwayOnly(city) {
                 self.currentStreetName = city
+            } else {
+                self.currentStreetName = "Centro"
             }
         }
     }
