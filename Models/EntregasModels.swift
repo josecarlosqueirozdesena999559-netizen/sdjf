@@ -86,6 +86,16 @@ struct PartnerStore: Identifiable {
     let coordinate: CLLocationCoordinate2D
 }
 
+struct NearbyDriverPin: Identifiable {
+    let id: Int
+    let name: String
+    let transport: TransportType
+    let coordinate: CLLocationCoordinate2D
+    let h3Index: String
+    let plateCode: String
+    let isAvailable: Bool
+}
+
 struct DeliveryTier: Identifiable, Equatable {
     let id: String
     let name: String
@@ -95,6 +105,8 @@ struct DeliveryTier: Identifiable, Equatable {
     let distanceKm: Double
     let capacityLabel: String
     let price: Double
+    let fuelCost: Double
+    let isMostEconomical: Bool
     let icon: String
     let description: String
 

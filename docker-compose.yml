@@ -1,0 +1,48 @@
+services:
+  entregaleve-db:
+    image: postgis/postgis:16-3.5-alpine
+    container_name: entregaleve-db
+    environment:
+      POSTGRES_DB: entregaleve
+      POSTGRES_USER: entregaleve
+      POSTGRES_PASSWORD: entregaleve_pass_2026
+    ports:
+      - "5433:5432"
+    volumes:
+      - entregaleve_pgdata:/var/lib/postgresql/data
+      - ./backend/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U entregaleve -d entregaleve"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  entregaleve-redis:
+    image: redis:7-alpine
+    container_name: entregaleve-redis
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  entregaleve-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: entregaleve-api
+    env_file:
+      - ./backend/.env
+    ports:
+      - "3080:3080"
+    depends_on:
+      entregaleve-db:
+        condition: service_healthy
+      entregaleve-redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  entregaleve_pgdata:

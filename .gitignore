@@ -3,3 +3,6 @@
 build/
 DerivedData/
 xcuserdata/
+
+backend/.env
+.env

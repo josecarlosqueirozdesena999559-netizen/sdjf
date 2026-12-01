@@ -27,7 +27,7 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var showCommunityModal: Bool = false
     @Published var showInboxSheet: Bool = false
 
-    // Localização atual (nome da rua) e Destino
+    // Localização atual (nome da rua e número limpos) e Destino
     @Published var currentStreetName: String = "Av. Jose Milton De Morais, 329"
     @Published var originCoordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: -3.7915, longitude: -38.4860)
     @Published var destinationQuery: String = ""
@@ -35,6 +35,17 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var selectedTransportChoice: TransportType = .bicycle
     @Published var selectedPayment: PaymentOption = .applePay
     @Published var routeUnavailable: Bool = false
+
+    // H3 Hexagonal, Gasolina observada e Motoristas disponíveis no mapa
+    @Published var observedGasolinePrice: Double = 6.19
+    @Published var currentH3Index: String = "8880102881fffff"
+    @Published var nearbyDrivers: [NearbyDriverPin] = [
+        NearbyDriverPin(id: 1, name: "Lucas Ferreira", transport: .bicycle, coordinate: CLLocationCoordinate2D(latitude: -3.7885, longitude: -38.4845), h3Index: "8880102881fffff", plateCode: "BIKE-204", isAvailable: true),
+        NearbyDriverPin(id: 2, name: "Mariana Alves", transport: .bicycle, coordinate: CLLocationCoordinate2D(latitude: -3.7840, longitude: -38.4890), h3Index: "8880102883fffff", plateCode: "BIKE-318", isAvailable: true),
+        NearbyDriverPin(id: 3, name: "Rafael Costa", transport: .moto, coordinate: CLLocationCoordinate2D(latitude: -3.7810, longitude: -38.4815), h3Index: "8880102885fffff", plateCode: "MOTO-881", isAvailable: true),
+        NearbyDriverPin(id: 4, name: "Bruno Silva", transport: .moto, coordinate: CLLocationCoordinate2D(latitude: -3.7925, longitude: -38.4880), h3Index: "8880102887fffff", plateCode: "MOTO-412", isAvailable: true)
+    ]
+    @Published var backendBaseURL: String = "http://localhost:3080"
 
     // Rastreio em tempo real e Zoom do Mapa
     @Published var trackingStage: TrackingStage = .quote
@@ -184,13 +195,14 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
 
     var availableTiers: [DeliveryTier] {
         let baseKm = selectedDestination?.distanceKm ?? 2.8
-        let pBike = max(7.50, 4.90 + baseKm * 1.65)
-        let pMoto = max(10.90, 6.90 + baseKm * 2.15)
+        let bikeEta = max(4, Int((baseKm * 2.4).rounded()))
+        let motoEta = max(3, Int((baseKm * 1.6).rounded()))
+        let pBike = max(7.50, 4.50 + baseKm * 1.45 + Double(bikeEta) * 0.15)
+        let fuelCostMoto = (baseKm / 35.0) * observedGasolinePrice
+        let pMoto = max(10.50, 6.50 + baseKm * 1.85 + Double(motoEta) * 0.22 + fuelCostMoto)
         let now = Date()
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
-        let bikeEta = max(4, Int((baseKm * 2.4).rounded()))
-        let motoEta = max(3, Int((baseKm * 1.6).rounded()))
         let bikeArrival = fmt.string(from: now.addingTimeInterval(Double(bikeEta) * 60))
         let motoArrival = fmt.string(from: now.addingTimeInterval(Double(motoEta) * 60))
 
@@ -204,8 +216,10 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 distanceKm: baseKm,
                 capacityLabel: "Até 8 kg",
                 price: pBike,
+                fuelCost: 0.0,
+                isMostEconomical: true,
                 icon: "bicycle",
-                description: "Econômica para pacotes leves e compras"
+                description: "Zero combustível · Mais econômico"
             ),
             DeliveryTier(
                 id: "moto",
@@ -216,8 +230,10 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 distanceKm: baseKm,
                 capacityLabel: "Até 20 kg",
                 price: pMoto,
+                fuelCost: fuelCostMoto,
+                isMostEconomical: false,
                 icon: "motorcycle",
-                description: "Mais rápida para maiores distâncias"
+                description: "Calculado com gasolina R$ \(String(format: "%.2f", observedGasolinePrice).replacingOccurrences(of: ".", with: ","))/L"
             )
         ]
     }

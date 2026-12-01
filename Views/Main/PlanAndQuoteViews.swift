@@ -169,6 +169,24 @@ struct QuoteMapScreen: View {
                     }
                 }
 
+                // Ícones de motos e bicicletas disponíveis no mapa (grade H3)
+                if store.trackingStage == .quote || store.trackingStage == .searchingDriver {
+                    ForEach(store.nearbyDrivers.filter(\.isAvailable)) { driver in
+                        Annotation(driver.transport.rawValue, coordinate: driver.coordinate) {
+                            ZStack {
+                                Circle()
+                                    .fill(ELColors.surface)
+                                    .frame(width: 34, height: 34)
+                                    .overlay(Circle().stroke(ELColors.graphite950, lineWidth: 1.5))
+                                    .shadow(color: ELColors.graphite950.opacity(0.16), radius: 5, y: 2)
+                                Image(systemName: driver.transport.icon)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(ELColors.graphite950)
+                            }
+                        }
+                    }
+                }
+
                 // Pino do entregador se movendo em tempo real durante o rastreio
                 if store.trackingStage == .driverAssigned || store.trackingStage == .onTheWay || store.trackingStage == .delivered {
                     Annotation(store.assignedDriverName, coordinate: store.currentDriverCoordinate) {
@@ -352,6 +370,16 @@ struct QuoteMapScreen: View {
             }
             .padding(.horizontal, 18)
 
+            HStack(spacing: 6) {
+                Image(systemName: "hexagon")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("H3 \(store.currentH3Index.prefix(7)) · Gasolina R$ \(String(format: "%.2f", store.observedGasolinePrice).replacingOccurrences(of: ".", with: ","))/L")
+                    .font(.el(11.5, weight: .medium))
+                Spacer()
+            }
+            .foregroundColor(ELColors.muted)
+            .padding(.horizontal, 18)
+
             Divider().background(ELColors.lineSoft)
 
             VStack(spacing: 10) {
@@ -373,9 +401,15 @@ struct QuoteMapScreen: View {
                                     Text(tier.name)
                                         .font(.el(16, weight: .bold))
                                         .foregroundColor(ELColors.ink)
-                                    Text("· \(tier.capacityLabel)")
-                                        .font(.el(12, weight: .medium))
-                                        .foregroundColor(ELColors.muted)
+                                    if tier.isMostEconomical {
+                                        Text("Mais econômico")
+                                            .font(.el(10, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .background(ELColors.graphite950)
+                                            .clipShape(Capsule())
+                                    }
                                 }
                                 Text("\(tier.formattedKm) · \(tier.etaMinutes) min · Chega às \(tier.arrivalClock)")
                                     .font(.el(12.5, weight: .regular))
