@@ -131,6 +131,11 @@ struct PlanDeliverySheetView: View {
         .onAppear {
             destFocused = true
         }
+        .onChange(of: store.destinationQuery) { _, newValue in
+            Task {
+                await store.searchRealAddresses(newValue)
+            }
+        }
     }
 }
 

@@ -27,11 +27,13 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var showCommunityModal: Bool = false
     @Published var showInboxSheet: Bool = false
 
-    // Localização atual (rua + número reais, nunca rodovia tipo CE-138)
-    @Published var currentStreetName: String = "Localizando rua atual..."
+    // Localização atual (rua + número reais via GPS) e Destino
+    @Published var currentStreetName: String = "Obtendo localização..."
     @Published var needsLocationPermission: Bool = false
     @Published var originCoordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: -3.7915, longitude: -38.4860)
     @Published var destinationQuery: String = ""
+    @Published var liveSearchResults: [AddressSuggestion] = []
+    @Published var isSearchingAddresses: Bool = false
     @Published var selectedDestination: AddressSuggestion? = nil
     @Published var selectedTransportChoice: TransportType = .bicycle
     @Published var selectedPayment: PaymentOption = .applePay
@@ -247,7 +249,53 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
         guard let loc = locations.last else { return }
         Task { @MainActor in
             self.originCoordinate = loc.coordinate
+            self.repositionNearbyDriversAround(loc.coordinate)
             await self.reverseGeocodeWithMapbox(lat: loc.coordinate.latitude, lng: loc.coordinate.longitude)
+        }
+    }
+
+    private func repositionNearbyDriversAround(_ center: CLLocationCoordinate2D) {
+        nearbyDrivers = [
+            NearbyDriverPin(id: 1, name: "Lucas Ferreira", transport: .bicycle, coordinate: CLLocationCoordinate2D(latitude: center.latitude + 0.0022, longitude: center.longitude + 0.0018), h3Index: currentH3Index, plateCode: "BIKE-204", isAvailable: true),
+            NearbyDriverPin(id: 2, name: "Mariana Alves", transport: .bicycle, coordinate: CLLocationCoordinate2D(latitude: center.latitude - 0.0019, longitude: center.longitude + 0.0024), h3Index: currentH3Index, plateCode: "BIKE-318", isAvailable: true),
+            NearbyDriverPin(id: 3, name: "Rafael Costa", transport: .moto, coordinate: CLLocationCoordinate2D(latitude: center.latitude + 0.0031, longitude: center.longitude - 0.0021), h3Index: currentH3Index, plateCode: "MOTO-881", isAvailable: true),
+            NearbyDriverPin(id: 4, name: "Bruno Silva", transport: .moto, coordinate: CLLocationCoordinate2D(latitude: center.latitude - 0.0026, longitude: center.longitude - 0.0015), h3Index: currentH3Index, plateCode: "MOTO-412", isAvailable: true)
+        ]
+    }
+
+    func searchRealAddresses(_ query: String) async {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 3 else {
+            liveSearchResults = []
+            return
+        }
+        isSearchingAddresses = true
+        defer { isSearchingAddresses = false }
+
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = q
+        request.region = MKCoordinateRegion(
+            center: originCoordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.15, longitudeDelta: 0.15)
+        )
+
+        if let response = try? await MKLocalSearch(request: request).start() {
+            let originLoc = CLLocation(latitude: originCoordinate.latitude, longitude: originCoordinate.longitude)
+            liveSearchResults = response.mapItems.prefix(6).map { item in
+                let coord = item.placemark.coordinate
+                let distKm = max(0.3, CLLocation(latitude: coord.latitude, longitude: coord.longitude).distance(from: originLoc) / 1000.0)
+                let street = [item.placemark.thoroughfare, item.placemark.subThoroughfare].compactMap { $0 }.joined(separator: ", ")
+                let title = !street.isEmpty ? street : (item.name ?? q)
+                let sub = [item.placemark.subLocality, item.placemark.locality].compactMap { $0 }.joined(separator: " · ")
+                let kmStr = String(format: "%.1f km", distKm).replacingOccurrences(of: ".", with: ",")
+                return AddressSuggestion(
+                    title: title,
+                    subtitle: sub.isEmpty ? kmStr : "\(sub) · \(kmStr)",
+                    coordinate: coord,
+                    distanceKm: distKm,
+                    isUnavailableArea: false
+                )
+            }
         }
     }
 
@@ -292,10 +340,34 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     func fetchMapboxDirections(origin: CLLocationCoordinate2D, dest: CLLocationCoordinate2D) async {
-        guard !mapboxToken.isEmpty else { return }
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.fetchProfile(profile: "cycling", origin: origin, dest: dest) }
-            group.addTask { await self.fetchProfile(profile: "driving", origin: origin, dest: dest) }
+        // 1. Se tiver token Mapbox carregado, usa Mapbox Directions
+        if !mapboxToken.isEmpty {
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await self.fetchProfile(profile: "cycling", origin: origin, dest: dest) }
+                group.addTask { await self.fetchProfile(profile: "driving", origin: origin, dest: dest) }
+            }
+            if !routeCoordinates.isEmpty { return }
+        }
+
+        // 2. Garante rota real de ruas via Apple MKDirections em qualquer iPhone
+        let req = MKDirections.Request()
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
+        req.destination = MKMapItem(placemark: MKPlacemark(coordinate: dest))
+        req.transportType = .automobile
+        if let response = try? await MKDirections(request: req).calculate(),
+           let route = response.routes.first {
+            let km = max(0.4, route.distance / 1000.0)
+            let motoMin = max(3, Int(ceil(route.expectedTravelTime / 60.0)))
+            let bikeMin = max(4, Int(ceil((km / 16.0) * 60.0)))
+            var coords = [CLLocationCoordinate2D](repeating: CLLocationCoordinate2D(), count: route.polyline.pointCount)
+            route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: route.polyline.pointCount))
+            self.mapboxBikeKm = km
+            self.mapboxBikeMin = bikeMin
+            self.mapboxMotoKm = km
+            self.mapboxMotoMin = motoMin
+            if !coords.isEmpty {
+                self.routeCoordinates = coords
+            }
         }
     }
 
@@ -402,21 +474,12 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     }
 
     var filteredSuggestions: [AddressSuggestion] {
+        if !liveSearchResults.isEmpty { return liveSearchResults }
         let q = destinationQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         if q.isEmpty { return quickDestinations }
-        let matches = quickDestinations.filter {
+        return quickDestinations.filter {
             $0.title.localizedCaseInsensitiveContains(q) || $0.subtitle.localizedCaseInsensitiveContains(q)
         }
-        if !matches.isEmpty { return matches }
-        return [
-            AddressSuggestion(
-                title: q,
-                subtitle: "Endereço informado · 3,2 km",
-                coordinate: CLLocationCoordinate2D(latitude: -3.7765, longitude: -38.4810),
-                distanceKm: 3.2,
-                isUnavailableArea: q.localizedCaseInsensitiveContains("indispon") || q.localizedCaseInsensitiveContains("rural")
-            )
-        ]
     }
 
     func formatCPF(_ raw: String) -> String {

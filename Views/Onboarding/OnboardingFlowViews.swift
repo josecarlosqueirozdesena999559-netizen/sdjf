@@ -109,68 +109,57 @@ private struct StepInputBox: View {
     }
 }
 
-// MARK: - Tela Inicial: Animação + Tipografia estilo site + Continuar / Cadastre-se
+// MARK: - Tela Inicial Uber Limpa (Ícone PinRouteDiscArt + Tipografia do Site + Continuar / Cadastre-se)
 struct WelcomeLandingView: View {
     @EnvironmentObject var store: EntregasStore
 
     var body: some View {
-        GeometryReader { geo in
-            let heroH = min(230, max(165, geo.size.height * 0.28))
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    DeliveryRouteHeroIllustration()
-                        .frame(height: heroH)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
+        ResponsiveStepContainer {
+            Spacer().frame(height: 36)
 
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Venda mais.\nEntregue mais fácil.\nConecte-se ao seu\ncliente.")
-                            .font(.el(31, weight: .bold))
-                            .tracking(-0.8)
-                            .lineSpacing(1)
-                            .foregroundColor(ELColors.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 22)
+            PinRouteDiscArt(size: 158)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 26)
 
-                        Text("Sua loja, seus pedidos e entregas locais conectados em tempo real, de bike ou moto.")
-                            .font(.el(15.5, weight: .regular))
-                            .foregroundColor(ELColors.muted)
-                            .lineSpacing(3)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.bottom, 12)
+            Text("Venda mais.\nEntregue mais fácil.\nConecte-se ao seu\ncliente.")
+                .font(.el(32, weight: .bold))
+                .tracking(-1.0)
+                .lineSpacing(1)
+                .foregroundColor(ELColors.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 12)
 
-                        PrimaryStepButton(title: "Continuar") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                store.flowStep = .loginEmail
-                            }
-                        }
+            Text("Entregas rápidas na sua cidade de bicicleta ou moto, com acompanhamento em tempo real.")
+                .font(.el(15.5, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 28)
 
-                        Button {
-                            store.emailText = ""
-                            store.passwordText = ""
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                store.flowStep = .registerRole
-                            }
-                        } label: {
-                            Text("Cadastre-se")
-                                .font(.el(16, weight: .semibold))
-                                .foregroundColor(ELColors.ink)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 52)
-                                .background(ELColors.surface)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ELColors.line, lineWidth: 1.2))
-                        }
-                    }
-                    .padding(.horizontal, geo.size.width > 500 ? 32 : 22)
-                    .frame(maxWidth: 540, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .padding(.bottom, 28)
+            PrimaryStepButton(title: "Continuar") {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .loginEmail
                 }
-                .frame(minHeight: geo.size.height, alignment: .top)
             }
+            .padding(.bottom, 12)
+
+            Button {
+                store.emailText = ""
+                store.passwordText = ""
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .registerRole
+                }
+            } label: {
+                Text("Cadastre-se")
+                    .font(.el(16, weight: .semibold))
+                    .foregroundColor(ELColors.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(ELColors.surfaceSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .padding(.bottom, 24)
         }
-        .background(ELColors.surface.ignoresSafeArea())
     }
 }
 
@@ -1018,9 +1007,9 @@ struct PushPermissionView: View {
 
             Spacer().frame(height: 28)
 
-            NotificationMapIllustration()
+            PhoneCheckArt(size: 156)
                 .frame(maxWidth: .infinity)
-                .padding(.bottom, 18)
+                .padding(.bottom, 20)
 
             Text("Acompanhe com facilidade")
                 .font(.el(26, weight: .bold))

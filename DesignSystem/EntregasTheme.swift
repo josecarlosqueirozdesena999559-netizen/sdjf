@@ -1,29 +1,37 @@
 import SwiftUI
 
-// MARK: - Paleta Limpa Preto & Branco (inspirada no SISTE-Claro)
+// MARK: - Paleta Uber Limpa + Ícones do Modelo Entrega Leve
 enum ELColors {
     static let graphite950 = Color(hex: "#000000")
-    static let graphite900 = Color(hex: "#111111")
-    static let graphite850 = Color(hex: "#252C30")
-    static let graphite800 = Color(hex: "#394247")
+    static let graphite900 = Color(hex: "#000000")
+    static let graphite850 = Color(hex: "#1F1F1F")
+    static let graphite800 = Color(hex: "#333333")
 
-    static let ink          = Color(hex: "#111111")
-    static let muted        = Color(hex: "#5F6B72")
-    static let mutedLight   = Color(hex: "#8A949A")
+    static let ink          = Color(hex: "#000000")
+    static let muted        = Color(hex: "#545454")
+    static let mutedLight   = Color(hex: "#8A8A8A")
 
-    static let line         = Color(hex: "#D6DCDE")
-    static let lineSoft     = Color(hex: "#E7EBEC")
+    static let line         = Color(hex: "#E2E2E2")
+    static let lineSoft     = Color(hex: "#EEEEEE")
 
-    static let canvas       = Color(hex: "#F4F6F6")
+    static let canvas       = Color(hex: "#F6F6F6")
     static let surface      = Color.white
-    static let surfaceSoft  = Color(hex: "#F2F4F5")
-    static let surfaceActive = Color(hex: "#E5E8EA")
+    static let surfaceSoft  = Color(hex: "#F3F3F3")
+    static let surfaceActive = Color(hex: "#E8E8E8")
 
-    static let accent       = graphite900
-    static let accentDark   = graphite950
-    static let accentSoft   = Color(hex: "#EEF1F1")
-    static let danger       = Color(hex: "#111111")
-    static let success      = Color(hex: "#111111")
+    static let accent       = Color(hex: "#000000")
+    static let accentDark   = Color(hex: "#000000")
+    static let accentSoft   = Color(hex: "#F3F3F3")
+    static let danger       = Color(hex: "#E11900")
+    static let success      = Color(hex: "#05944F")
+
+    // Cores dos ícones ilustrados do modelo (Entrega Leve)
+    static let coralTop     = Color(hex: "#FF7852")
+    static let coralBottom  = Color(hex: "#D94F2A")
+    static let greenCheck   = Color(hex: "#27AE60")
+    static let goldCoin     = Color(hex: "#F4C244")
+    static let silverTop    = Color(hex: "#F5F6F8")
+    static let silverBot    = Color(hex: "#CFD5DC")
 }
 
 extension Color {
@@ -36,15 +44,9 @@ extension Color {
         case 6:
             (r, g, b) = ((int >> 16) & 0xFF, (int >> 8) & 0xFF, int & 0xFF)
         default:
-            (r, g, b) = (48, 56, 61)
+            (r, g, b) = (0, 0, 0)
         }
-        self.init(
-            .sRGB,
-            red: Double(r) / 255.0,
-            green: Double(g) / 255.0,
-            blue: Double(b) / 255.0,
-            opacity: 1.0
-        )
+        self.init(.sRGB, red: Double(r) / 255.0, green: Double(g) / 255.0, blue: Double(b) / 255.0, opacity: 1.0)
     }
 }
 
@@ -52,14 +54,10 @@ extension Font {
     static func el(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         let name: String
         switch weight {
-        case .bold, .heavy:
-            name = "Inter-Bold"
-        case .semibold:
-            name = "Inter-SemiBold"
-        case .medium:
-            name = "Inter-Medium"
-        default:
-            name = "Inter-Regular"
+        case .bold, .heavy: name = "Inter-Bold"
+        case .semibold:     name = "Inter-SemiBold"
+        case .medium:       name = "Inter-Medium"
+        default:            name = "Inter-Regular"
         }
         if UIFont(name: name, size: size) != nil {
             return .custom(name, size: size)
@@ -68,194 +66,207 @@ extension Font {
     }
 }
 
-// MARK: - Ícone de Localização limpo (estilo SISTE-Claro / Mapbox)
+// MARK: - Ícone de Localização Uber Limpo
 struct CleanLocationPinIcon: View {
-    var size: CGFloat = 18
+    var size: CGFloat = 16
     var inverted: Bool = false
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(inverted ? ELColors.graphite950 : ELColors.surfaceSoft)
+                .fill(inverted ? Color.black : ELColors.surfaceSoft)
                 .frame(width: size + 10, height: size + 10)
-                .overlay(Circle().stroke(inverted ? Color.clear : ELColors.line, lineWidth: 1))
-
             Image(systemName: "location.fill")
                 .font(.system(size: size * 0.62, weight: .semibold))
-                .foregroundColor(inverted ? .white : ELColors.ink)
+                .foregroundColor(inverted ? .white : .black)
         }
     }
 }
 
-// MARK: - Logo Geométrico EntregaLeve (estilo grafite + minimalista)
-struct EntregaLeveLogoMark: View {
-    var size: CGFloat = 34
-    var inverted: Bool = false
+// MARK: - Ilustração 1 do Modelo: Pino Coral sobre Disco de Rota ("Perto de tudo")
+struct PinRouteDiscArt: View {
+    var size: CGFloat = 150
 
     var body: some View {
+        let s = size / 150.0
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.27)
+            // Disco base branco com sombra suave
+            Ellipse()
                 .fill(
-                    LinearGradient(
-                        colors: inverted ? [ELColors.surface, ELColors.canvas] : [ELColors.graphite950, ELColors.graphite850],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+                    LinearGradient(colors: [.white, Color(hex: "#E6E9ED")], startPoint: .top, endPoint: .bottom)
                 )
-                .frame(width: size, height: size)
+                .frame(width: 136 * s, height: 52 * s)
+                .shadow(color: Color.black.opacity(0.08), radius: 10 * s, y: 5 * s)
+                .offset(y: 36 * s)
 
-            // Linhas de velocidade + bicicleta minimalista
-            HStack(spacing: size * 0.06) {
-                VStack(alignment: .trailing, spacing: size * 0.08) {
-                    Capsule()
-                        .fill((inverted ? ELColors.graphite900 : ELColors.canvas).opacity(0.85))
-                        .frame(width: size * 0.16, height: max(2, size * 0.07))
-                    Capsule()
-                        .fill((inverted ? ELColors.graphite800 : ELColors.line).opacity(0.7))
-                        .frame(width: size * 0.11, height: max(2, size * 0.07))
-                }
-                Image(systemName: "bicycle")
-                    .font(.system(size: size * 0.42, weight: .semibold))
-                    .foregroundColor(inverted ? ELColors.graphite900 : ELColors.canvas)
+            // Rota tracejada no disco
+            Path { p in
+                p.move(to: CGPoint(x: 24 * s, y: 112 * s))
+                p.addQuadCurve(to: CGPoint(x: 124 * s, y: 112 * s), control: CGPoint(x: 75 * s, y: 92 * s))
             }
-        }
-        .shadow(color: ELColors.graphite950.opacity(0.12), radius: 4, y: 2)
-    }
-}
+            .stroke(ELColors.coralTop, style: StrokeStyle(lineWidth: 3 * s, lineCap: .round, dash: [6 * s, 6 * s]))
+            .frame(width: 150 * s, height: 150 * s)
 
-struct EntregaLeveWordmark: View {
-    var logoSize: CGFloat = 34
-    var fontSize: CGFloat = 18
-
-    var body: some View {
-        HStack(spacing: 10) {
-            EntregaLeveLogoMark(size: logoSize)
-            (
-                Text("Entrega")
-                    .font(.el(fontSize, weight: .bold))
-                    .foregroundColor(ELColors.ink)
-                + Text("Leve")
-                    .font(.el(fontSize, weight: .medium))
-                    .foregroundColor(ELColors.muted)
-            )
-        }
-    }
-}
-
-// MARK: - Ilustração Animada Topo Login: Loja -> Bicicleta & Moto -> Cliente
-struct DeliveryRouteHeroIllustration: View {
-    private func quadBezierPoint(t: Double, p0: CGPoint, p1: CGPoint, p2: CGPoint) -> CGPoint {
-        let u = 1.0 - t
-        let x = u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x
-        let y = u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y
-        return CGPoint(x: x, y: y)
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let p0 = CGPoint(x: w * 0.16, y: h * 0.62)
-            let p1 = CGPoint(x: w * 0.50, y: h * 0.16)
-            let p2 = CGPoint(x: w * 0.84, y: h * 0.62)
-
-            TimelineView(.animation) { timeline in
-                let cycle = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 4.4) / 4.4
-                let bikeT = cycle
-                let motoT = (cycle + 0.5).truncatingRemainder(dividingBy: 1.0)
-                let bikePt = quadBezierPoint(t: bikeT, p0: p0, p1: p1, p2: p2)
-                let motoPt = quadBezierPoint(t: motoT, p0: p0, p1: p1, p2: p2)
-
+            // Pino coral 3D limpo
+            VStack(spacing: -6 * s) {
                 ZStack {
-                    LinearGradient(
-                        colors: [ELColors.canvas, ELColors.surface],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-
-                    // Horizonte minimalista da cidade em cinza suave
-                    HStack(alignment: .bottom, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 26, height: 48)
-                        RoundedRectangle(cornerRadius: 4).fill(ELColors.surfaceActive).frame(width: 38, height: 76)
-                        RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 22, height: 40)
-                        Spacer()
-                        RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 32, height: 58)
-                        RoundedRectangle(cornerRadius: 4).fill(ELColors.surfaceActive).frame(width: 44, height: 84)
-                        RoundedRectangle(cornerRadius: 4).fill(ELColors.lineSoft).frame(width: 24, height: 44)
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 26)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-
-                    // Linha base
-                    Rectangle()
-                        .fill(ELColors.line)
-                        .frame(height: 1.5)
-                        .padding(.horizontal, 22)
-                        .position(x: w * 0.50, y: h * 0.78)
-
-                    // Trilha curva tracejada Loja -> Cliente
-                    Path { p in
-                        p.move(to: p0)
-                        p.addQuadCurve(to: p2, control: p1)
-                    }
-                    .stroke(
-                        ELColors.graphite800.opacity(0.45),
-                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round, dash: [6, 6])
-                    )
-
-                    // Moto animada indo da Loja até o Cliente
-                    courierBadge(icon: "motorcycle", progress: motoT)
-                        .position(motoPt)
-
-                    // Bicicleta animada indo da Loja até o Cliente
-                    courierBadge(icon: "bicycle", progress: bikeT)
-                        .position(bikePt)
-
-                    // Origem: Loja (ícone padrão limpo sem fundo preto)
-                    VStack(spacing: 4) {
-                        Image(systemName: "storefront")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundColor(ELColors.ink)
-                            .frame(width: 40, height: 40)
-                        Text("Loja")
-                            .font(.el(11, weight: .semibold))
-                            .foregroundColor(ELColors.ink)
-                    }
-                    .position(x: p0.x, y: p0.y + 8)
-
-                    // Destino: Cliente (ícone padrão limpo sem fundo preto)
-                    VStack(spacing: 4) {
-                        Image(systemName: "person")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundColor(ELColors.ink)
-                            .frame(width: 40, height: 40)
-                        Text("Cliente")
-                            .font(.el(11, weight: .semibold))
-                            .foregroundColor(ELColors.ink)
-                    }
-                    .position(x: p2.x, y: p2.y + 8)
+                    Circle()
+                        .fill(LinearGradient(colors: [ELColors.coralTop, ELColors.coralBottom], startPoint: .top, endPoint: .bottom))
+                        .frame(width: 58 * s, height: 58 * s)
+                        .shadow(color: ELColors.coralBottom.opacity(0.3), radius: 8 * s, y: 4 * s)
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 22 * s, height: 22 * s)
                 }
+                TrianglePointer()
+                    .fill(ELColors.coralBottom)
+                    .frame(width: 28 * s, height: 22 * s)
             }
+            .offset(y: -8 * s)
         }
+        .frame(width: size, height: size)
     }
+}
 
-    private func courierBadge(icon: String, progress: Double) -> some View {
-        let edgeFade = min(1.0, min(progress * 6.0, (1.0 - progress) * 6.0))
-        return HStack(spacing: 3) {
-            VStack(alignment: .trailing, spacing: 2.5) {
-                Capsule().fill(ELColors.ink).frame(width: 10, height: 2)
-                Capsule().fill(ELColors.mutedLight).frame(width: 6, height: 2)
+// MARK: - Ilustração 2 do Modelo: Celular + Check Verde ("Receba pelo app / Acompanhe com facilidade")
+struct PhoneCheckArt: View {
+    var size: CGFloat = 150
+
+    var body: some View {
+        let s = size / 150.0
+        ZStack {
+            Circle()
+                .fill(ELColors.surfaceSoft)
+                .frame(width: 136 * s, height: 136 * s)
+
+            RoundedRectangle(cornerRadius: 18 * s)
+                .fill(LinearGradient(colors: [Color(hex: "#363A40"), Color(hex: "#181A1D")], startPoint: .top, endPoint: .bottom))
+                .frame(width: 82 * s, height: 126 * s)
+                .shadow(color: Color.black.opacity(0.18), radius: 12 * s, y: 6 * s)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12 * s)
+                        .fill(Color.white)
+                        .frame(width: 68 * s, height: 102 * s)
+                        .overlay(
+                            VStack(alignment: .leading, spacing: 8 * s) {
+                                Capsule().fill(Color(hex: "#E5E7EB")).frame(width: 42 * s, height: 6 * s)
+                                Capsule().fill(ELColors.coralTop.opacity(0.85)).frame(width: 48 * s, height: 7 * s)
+                                Capsule().fill(Color(hex: "#E5E7EB")).frame(width: 34 * s, height: 6 * s)
+                                Spacer()
+                            }
+                            .padding(10 * s)
+                        )
+                )
+
+            // Selo Check Verde
+            ZStack {
+                Circle()
+                    .fill(ELColors.greenCheck)
+                    .frame(width: 42 * s, height: 42 * s)
+                    .overlay(Circle().stroke(Color.white, lineWidth: 3 * s))
+                    .shadow(color: ELColors.greenCheck.opacity(0.3), radius: 6 * s, y: 3 * s)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 18 * s, weight: .bold))
+                    .foregroundColor(.white)
             }
-            Image(systemName: icon)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundColor(ELColors.ink)
-                .padding(4)
-                .background(ELColors.surface.opacity(0.9))
-                .clipShape(Circle())
+            .offset(x: 32 * s, y: 36 * s)
         }
-        .opacity(max(0.0, edgeFade))
-        .scaleEffect(0.92 + 0.08 * edgeFade)
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Ilustração 3 do Modelo: Carteira + Moedas ("Ganhos transparentes")
+struct WalletCoinsArt: View {
+    var size: CGFloat = 64
+
+    var body: some View {
+        let s = size / 64.0
+        ZStack {
+            // Nota verde
+            RoundedRectangle(cornerRadius: 4 * s)
+                .fill(ELColors.greenCheck)
+                .frame(width: 34 * s, height: 20 * s)
+                .rotationEffect(.degrees(-10))
+                .offset(x: 4 * s, y: -14 * s)
+
+            // Carteira coral
+            RoundedRectangle(cornerRadius: 9 * s)
+                .fill(LinearGradient(colors: [ELColors.coralTop, ELColors.coralBottom], startPoint: .top, endPoint: .bottom))
+                .frame(width: 48 * s, height: 34 * s)
+
+            // Fecho
+            RoundedRectangle(cornerRadius: 4 * s)
+                .fill(Color.white.opacity(0.9))
+                .frame(width: 14 * s, height: 10 * s)
+                .offset(x: 18 * s)
+
+            // Moedas douradas
+            VStack(spacing: -3 * s) {
+                Ellipse().fill(ELColors.goldCoin).frame(width: 16 * s, height: 7 * s)
+                Ellipse().fill(Color(hex: "#DDA724")).frame(width: 16 * s, height: 7 * s)
+                Ellipse().fill(ELColors.goldCoin).frame(width: 16 * s, height: 7 * s)
+            }
+            .offset(x: 20 * s, y: 12 * s)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Ilustração 4 do Modelo: Calendário + Relógio ("Horário flexível")
+struct CalendarClockArt: View {
+    var size: CGFloat = 64
+
+    var body: some View {
+        let s = size / 64.0
+        ZStack {
+            RoundedRectangle(cornerRadius: 8 * s)
+                .fill(Color.white)
+                .frame(width: 44 * s, height: 42 * s)
+                .overlay(RoundedRectangle(cornerRadius: 8 * s).stroke(ELColors.line, lineWidth: 1))
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: 8 * s)
+                        .fill(ELColors.coralTop)
+                        .frame(height: 13 * s)
+                }
+
+            ZStack {
+                Circle().fill(Color(hex: "#25292E")).frame(width: 22 * s, height: 22 * s)
+                Image(systemName: "clock.fill")
+                    .font(.system(size: 16 * s))
+                    .foregroundColor(.white)
+            }
+            .offset(x: 16 * s, y: 14 * s)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+// MARK: - Ilustração 5 do Modelo: Escudo + Check Verde ("Mais segurança")
+struct ShieldCheckArt: View {
+    var size: CGFloat = 64
+
+    var body: some View {
+        let s = size / 64.0
+        ZStack {
+            Image(systemName: "shield.fill")
+                .font(.system(size: 46 * s))
+                .foregroundStyle(LinearGradient(colors: [ELColors.silverTop, ELColors.silverBot], startPoint: .top, endPoint: .bottom))
+            Image(systemName: "checkmark")
+                .font(.system(size: 20 * s, weight: .bold))
+                .foregroundColor(ELColors.greenCheck)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+struct TrianglePointer: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -299,115 +310,5 @@ struct GlobalKeyboardDismissInstaller: UIViewRepresentable {
             }
             return true
         }
-    }
-}
-
-struct TrianglePointer: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
-        path.closeSubpath()
-        return path
-    }
-}
-
-// MARK: - Ilustração Notificações em Tempo Real (Estilo limpo P&B com radar e rota)
-struct NotificationMapIllustration: View {
-    @State private var pulse = false
-
-    var body: some View {
-        ZStack {
-            // Anéis de radar limpos sem caixas pesadas
-            Circle()
-                .stroke(ELColors.lineSoft, lineWidth: 1.5)
-                .frame(width: 176, height: 176)
-                .scaleEffect(pulse ? 1.08 : 0.94)
-                .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: pulse)
-
-            Circle()
-                .fill(ELColors.canvas)
-                .frame(width: 144, height: 144)
-
-            // Rota curva dentro do círculo
-            Path { p in
-                p.move(to: CGPoint(x: 36, y: 102))
-                p.addQuadCurve(to: CGPoint(x: 112, y: 46), control: CGPoint(x: 72, y: 54))
-            }
-            .stroke(ELColors.graphite800, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 5]))
-            .frame(width: 144, height: 144)
-
-            // Ponto de partida
-            Circle()
-                .fill(ELColors.surface)
-                .frame(width: 14, height: 14)
-                .overlay(Circle().stroke(ELColors.graphite950, lineWidth: 2.5))
-                .offset(x: -36, y: 30)
-
-            // Ícone central de sino com badge ativo
-            ZStack(alignment: .topTrailing) {
-                Circle()
-                    .fill(ELColors.graphite950)
-                    .frame(width: 64, height: 64)
-                    .shadow(color: ELColors.graphite950.opacity(0.16), radius: 10, y: 4)
-
-                Image(systemName: "bell.badge.fill")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 64, height: 64)
-            }
-
-            // Ícone de bicicleta na rota
-            Image(systemName: "bicycle")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(ELColors.ink)
-                .padding(7)
-                .background(ELColors.surface)
-                .clipShape(Circle())
-                .overlay(Circle().stroke(ELColors.line, lineWidth: 1.2))
-                .offset(x: 42, y: -32)
-        }
-        .frame(height: 185)
-        .onAppear { pulse = true }
-    }
-}
-
-// MARK: - Ilustração Código da Comunidade (Tela 5 do modelo)
-struct CommunityPeopleIllustration: View {
-    var body: some View {
-        ZStack {
-            ELColors.surfaceSoft
-
-            HStack(spacing: -18) {
-                CommunityAvatarSilhouette(bg: ELColors.graphite900, icon: "person.fill", size: 84, yOffset: 10)
-                CommunityAvatarSilhouette(bg: ELColors.graphite800, icon: "figure.walk", size: 96, yOffset: -4)
-                CommunityAvatarSilhouette(bg: ELColors.muted, icon: "bicycle", size: 92, yOffset: 6)
-                CommunityAvatarSilhouette(bg: ELColors.line, icon: "person.fill", fg: ELColors.ink, size: 82, yOffset: 14)
-            }
-            .padding(.top, 24)
-        }
-    }
-}
-
-private struct CommunityAvatarSilhouette: View {
-    let bg: Color
-    let icon: String
-    var fg: Color = .white
-    let size: CGFloat
-    let yOffset: CGFloat
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(bg)
-                .frame(width: size, height: size)
-                .overlay(Circle().stroke(ELColors.surface, lineWidth: 3))
-
-            Image(systemName: icon)
-                .font(.system(size: size * 0.42, weight: .medium))
-                .foregroundColor(fg)
-        }
-        .offset(y: yOffset)
     }
 }
