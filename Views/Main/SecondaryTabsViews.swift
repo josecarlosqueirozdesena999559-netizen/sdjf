@@ -153,7 +153,14 @@ struct AccountProfileView: View {
                     }
                     Spacer()
 
-                    EntregaLeveLogoMark(size: 54)
+                    ZStack {
+                        Circle()
+                            .fill(ELColors.surfaceSoft)
+                            .frame(width: 54, height: 54)
+                        Image(systemName: store.accountRole.icon)
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
+                    }
                 }
                 .padding(.top, 16)
 
