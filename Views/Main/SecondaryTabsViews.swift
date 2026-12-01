@@ -4,13 +4,13 @@ import SwiftUI
 struct OptionsGridView: View {
     @EnvironmentObject var store: EntregasStore
 
-    private let items: [(title: String, subtitle: String, icon: String, tierId: String)] = [
-        ("Entrega Bike", "Até 8kg · Bicicleta", "bicycle", "leve_bike"),
-        ("Leve Moto", "Prioridade rápida", "motorcycle", "leve_express"),
-        ("Pacotes", "Caixas e volumes", "cube.box.fill", "leve_pacotes"),
-        ("Agendar", "Escolha dia e hora", "calendar.badge.clock", "leve_bike"),
-        ("Documentos", "Envelopes lacrados", "doc.text.fill", "leve_bike"),
-        ("Mercados", "Compras e farmácias", "bag.fill", "leve_pacotes")
+    private let items: [(title: String, subtitle: String, icon: String, transport: TransportType)] = [
+        ("Entrega Bike", "Até 8kg · Bicicleta", "bicycle", .bicycle),
+        ("Entrega Moto", "Até 20kg · Rápida", "motorcycle", .moto),
+        ("Lojas Parceiras", "Compre e receba", "storefront", .bicycle),
+        ("Documentos", "Envelopes lacrados", "doc.text.fill", .bicycle),
+        ("Pacotes", "Caixas e volumes", "cube.box.fill", .moto),
+        ("Agendar", "Escolha o horário", "calendar.badge.clock", .bicycle)
     ]
 
     var body: some View {
@@ -28,7 +28,7 @@ struct OptionsGridView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     ForEach(items, id: \.title) { item in
                         Button {
-                            store.selectedTierId = item.tierId
+                            store.selectedTransportChoice = item.transport
                             store.showPlanDeliverySheet = true
                         } label: {
                             VStack(alignment: .leading, spacing: 10) {

@@ -132,6 +132,8 @@ struct LoginEmailStepView: View {
                     }
 
                     Button {
+                        store.emailText = ""
+                        store.passwordText = ""
                         withAnimation(.easeInOut(duration: 0.2)) {
                             store.flowStep = .registerRole
                         }
@@ -1008,10 +1010,13 @@ struct WelcomeSplashView: View {
         VStack(spacing: 0) {
             HStack {
                 HStack(spacing: 6) {
-                    Circle().fill(ELColors.graphite900).frame(width: 10, height: 10)
-                    Text("Localização atual")
-                        .font(.el(14, weight: .medium))
+                    Image(systemName: "mappin.and.ellipse")
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(ELColors.ink)
+                    Text(store.currentStreetName)
+                        .font(.el(13.5, weight: .medium))
+                        .foregroundColor(ELColors.ink)
+                        .lineLimit(1)
                 }
                 Spacer()
                 HStack(spacing: 6) {

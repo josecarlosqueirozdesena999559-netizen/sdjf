@@ -1,12 +1,12 @@
 import Foundation
 import SwiftUI
 import MapKit
+import CoreLocation
 
 @MainActor
-final class EntregasStore: ObservableObject {
+final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var flowStep: AppFlowStep = .loginEmail
     @Published var selectedTab: MainTab = .home
-    @Published var serviceMode: ServiceMode = .deliveries
 
     // Autenticação apenas por e-mail + senha
     @Published var emailText: String = ""
@@ -27,51 +27,96 @@ final class EntregasStore: ObservableObject {
     @Published var showCommunityModal: Bool = false
     @Published var showInboxSheet: Bool = false
 
-    // Endereços e Cotação
-    @Published var originAddress: String = "Av. Jose Milton De Morais, 329 - Vila..."
+    // Localização atual (nome da rua) e Destino
+    @Published var currentStreetName: String = "Av. Jose Milton De Morais, 329"
+    @Published var originCoordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: -3.7915, longitude: -38.4860)
     @Published var destinationQuery: String = ""
     @Published var selectedDestination: AddressSuggestion? = nil
-    @Published var selectedTierId: String = "leve_bike"
+    @Published var selectedTransportChoice: TransportType = .bicycle
     @Published var selectedPayment: PaymentOption = .applePay
-    @Published var scheduleOption: String = "Enviar agora"
-    @Published var recipientOption: String = "Para mim"
     @Published var routeUnavailable: Bool = false
-    @Published var activeOrderConfirmed: Bool = false
-    @Published var driverOnline: Bool = true
+
+    // Rastreio em tempo real e Zoom do Mapa
+    @Published var trackingStage: TrackingStage = .quote
+    @Published var driverProgress: Double = 0.0
+    @Published var assignedDriverName: String = "Lucas Ferreira"
+    @Published var assignedDriverRating: String = "4,9"
+    @Published var assignedDriverPlate: String = "EL-402"
     @Published var toastMessage: String? = nil
+
+    private let locationManager = CLLocationManager()
+    private var trackingTimer: Timer?
+
+    // Seção "Para você": Lojas Parceiras (cliente compra e manda entregar)
+    let partnerStores: [PartnerStore] = [
+        PartnerStore(
+            name: "Farmácia Central",
+            category: "Medicamentos",
+            address: "Av. Washington Soares, 420",
+            etaText: "15 min",
+            icon: "cross.case.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -3.7790, longitude: -38.4820)
+        ),
+        PartnerStore(
+            name: "Padaria Bom Dia",
+            category: "Padaria & Café",
+            address: "Rua João Regino, 510",
+            etaText: "12 min",
+            icon: "cup.and.saucer.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -3.7820, longitude: -38.4875)
+        ),
+        PartnerStore(
+            name: "Mercado São José",
+            category: "Mercearia",
+            address: "Rua Garcia Fortunato, 120",
+            etaText: "20 min",
+            icon: "basket.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -3.7740, longitude: -38.4910)
+        ),
+        PartnerStore(
+            name: "Pet Shop Amigo",
+            category: "Pet & Rações",
+            address: "Av. Eng. Santana Jr., 980",
+            etaText: "18 min",
+            icon: "pawprint.fill",
+            coordinate: CLLocationCoordinate2D(latitude: -3.7685, longitude: -38.4840)
+        )
+    ]
 
     @Published var driverJobs: [DriverJobOffer] = [
         DriverJobOffer(
             customerName: "Ana Paula",
-            originAddress: "Av. Jose Milton De Morais, 329",
-            destinationAddress: "Newland Washington Soares",
+            originAddress: "Farmácia Central · Av. Washington Soares, 420",
+            destinationAddress: "Rua João Regino, 973",
             distanceText: "2,8 km · Bicicleta",
             earningText: "R$ 9,94",
-            itemLabel: "Pacote leve (2 kg)"
+            itemLabel: "Pedido Farmácia (1,5 kg)"
         ),
         DriverJobOffer(
             customerName: "Carlos Eduardo",
-            originAddress: "Rua João Regino, 973",
+            originAddress: "Mercado São José · Rua Garcia Fortunato, 120",
             destinationAddress: "Shopping Iguatemi Bosque",
             distanceText: "4,1 km · Moto",
             earningText: "R$ 14,50",
-            itemLabel: "Envelope lacrado"
+            itemLabel: "Sacola de compras"
         )
     ]
+
+    @Published var driverOnline: Bool = true
 
     @Published var orders: [DeliveryOrder] = [
         DeliveryOrder(
             destinationTitle: "Newland Washington Soares",
             originTitle: "Rua João Regino, 973 - Parque",
-            tierName: "Leve Bike",
+            tierName: "Bicicleta",
             priceText: "R$ 9,94",
             dateText: "Hoje · 20:13",
             statusText: "Concluída"
         ),
         DeliveryOrder(
-            destinationTitle: "Centro Logístico Pereiro",
+            destinationTitle: "Farmácia Central",
             originTitle: "Av. Jose Milton De Morais, 329",
-            tierName: "Leve Express",
+            tierName: "Moto",
             priceText: "R$ 14,50",
             dateText: "Ontem · 16:40",
             statusText: "Entregue"
@@ -80,22 +125,22 @@ final class EntregasStore: ObservableObject {
 
     let quickDestinations: [AddressSuggestion] = [
         AddressSuggestion(
-            title: "Newland Washington Soares",
-            subtitle: "Rua João Regino, 973 - Parque",
+            title: "Rua João Regino, 973",
+            subtitle: "Parque Manibura · 2,8 km",
             coordinate: CLLocationCoordinate2D(latitude: -3.7765, longitude: -38.4810),
             distanceKm: 2.8,
             isUnavailableArea: false
         ),
         AddressSuggestion(
             title: "Shopping Iguatemi Bosque",
-            subtitle: "Av. Washington Soares, 85 - Edson Queiroz",
+            subtitle: "Av. Washington Soares, 85 · 4,1 km",
             coordinate: CLLocationCoordinate2D(latitude: -3.7568, longitude: -38.4893),
             distanceKm: 4.1,
             isUnavailableArea: false
         ),
         AddressSuggestion(
-            title: "Bom Preço Supermercado",
-            subtitle: "Rua Garcia Fortunato Moreira, 120",
+            title: "Rua Garcia Fortunato Moreira, 120",
+            subtitle: "Vila Nova · 1,9 km",
             coordinate: CLLocationCoordinate2D(latitude: -3.7682, longitude: -38.4940),
             distanceKm: 1.9,
             isUnavailableArea: false
@@ -109,49 +154,84 @@ final class EntregasStore: ObservableObject {
         )
     ]
 
-    let originCoordinate = CLLocationCoordinate2D(latitude: -3.7915, longitude: -38.4860)
+    override init() {
+        super.init()
+        locationManager.delegate = self
+    }
+
+    func requestCurrentLocation() {
+        locationManager.requestWhenInUseAuthorization()
+        locationManager.requestLocation()
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let loc = locations.last else { return }
+        CLGeocoder().reverseGeocodeLocation(loc) { placemarks, _ in
+            guard let place = placemarks?.first else { return }
+            let street = [place.thoroughfare, place.subThoroughfare].compactMap { $0 }.joined(separator: ", ")
+            Task { @MainActor in
+                self.originCoordinate = loc.coordinate
+                if !street.isEmpty {
+                    self.currentStreetName = street
+                }
+            }
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        // Mantém endereço padrão se GPS não estiver disponível no simulador
+    }
 
     var availableTiers: [DeliveryTier] {
         let baseKm = selectedDestination?.distanceKm ?? 2.8
-        let p1 = max(7.90, 5.50 + baseKm * 1.58)
-        let p2 = max(11.90, 8.20 + baseKm * 2.25)
-        let p3 = max(16.90, 11.50 + baseKm * 2.95)
+        let pBike = max(7.50, 4.90 + baseKm * 1.65)
+        let pMoto = max(10.90, 6.90 + baseKm * 2.15)
+        let now = Date()
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        let bikeEta = max(4, Int((baseKm * 2.4).rounded()))
+        let motoEta = max(3, Int((baseKm * 1.6).rounded()))
+        let bikeArrival = fmt.string(from: now.addingTimeInterval(Double(bikeEta) * 60))
+        let motoArrival = fmt.string(from: now.addingTimeInterval(Double(motoEta) * 60))
+
         return [
             DeliveryTier(
-                id: "leve_bike",
-                name: "Leve Bike",
-                etaMinutes: 4,
-                arrivalClock: "20:28",
-                capacityLabel: "8kg",
-                price: p1,
+                id: "bike",
+                name: "Entrega Bike",
+                transport: .bicycle,
+                etaMinutes: bikeEta,
+                arrivalClock: bikeArrival,
+                distanceKm: baseKm,
+                capacityLabel: "Até 8 kg",
+                price: pBike,
                 icon: "bicycle",
-                description: "Entregas rápidas de bicicleta na sua região"
+                description: "Econômica para pacotes leves e compras"
             ),
             DeliveryTier(
-                id: "leve_express",
-                name: "Leve Moto",
-                etaMinutes: 6,
-                arrivalClock: "20:32",
-                capacityLabel: "20kg",
-                price: p2,
+                id: "moto",
+                name: "Entrega Moto",
+                transport: .moto,
+                etaMinutes: motoEta,
+                arrivalClock: motoArrival,
+                distanceKm: baseKm,
+                capacityLabel: "Até 20 kg",
+                price: pMoto,
                 icon: "motorcycle",
-                description: "Entrega prioritária porta a porta"
-            ),
-            DeliveryTier(
-                id: "leve_pacotes",
-                name: "Leve Pacotes",
-                etaMinutes: 10,
-                arrivalClock: "20:38",
-                capacityLabel: "30kg",
-                price: p3,
-                icon: "shippingbox.fill",
-                description: "Caixas e compras de mercado"
+                description: "Mais rápida para maiores distâncias"
             )
         ]
     }
 
     var selectedTier: DeliveryTier {
-        availableTiers.first(where: { $0.id == selectedTierId }) ?? availableTiers[0]
+        availableTiers.first(where: { $0.transport == selectedTransportChoice }) ?? availableTiers[0]
+    }
+
+    var currentDriverCoordinate: CLLocationCoordinate2D {
+        let start = originCoordinate
+        let end = selectedDestination?.coordinate ?? originCoordinate
+        let lat = start.latitude + (end.latitude - start.latitude) * driverProgress
+        let lon = start.longitude + (end.longitude - start.longitude) * driverProgress
+        return CLLocationCoordinate2D(latitude: lat, longitude: lon)
     }
 
     var filteredSuggestions: [AddressSuggestion] {
@@ -164,9 +244,9 @@ final class EntregasStore: ObservableObject {
         return [
             AddressSuggestion(
                 title: q,
-                subtitle: "Endereço pesquisado · Região Metropolitana",
+                subtitle: "Endereço informado · 3,2 km",
                 coordinate: CLLocationCoordinate2D(latitude: -3.7765, longitude: -38.4810),
-                distanceKm: 3.4,
+                distanceKm: 3.2,
                 isUnavailableArea: q.localizedCaseInsensitiveContains("indispon") || q.localizedCaseInsensitiveContains("rural")
             )
         ]
@@ -183,28 +263,86 @@ final class EntregasStore: ObservableObject {
         return out
     }
 
+    func selectPartnerStoreAndOrder(_ partner: PartnerStore) {
+        currentStreetName = "\(partner.name) · \(partner.address)"
+        originCoordinate = partner.coordinate
+        showPlanDeliverySheet = true
+        showToast("Retirada selecionada: \(partner.name)")
+    }
+
     func selectDestinationAndOpenQuote(_ suggestion: AddressSuggestion) {
         selectedDestination = suggestion
         routeUnavailable = suggestion.isUnavailableArea
-        activeOrderConfirmed = false
+        trackingStage = .quote
+        driverProgress = 0.0
+        trackingTimer?.invalidate()
         showPlanDeliverySheet = false
         showQuoteMapScreen = true
     }
 
-    func confirmDeliveryOrder() {
+    func startSearchingAndTrackingDriver() {
         guard let dest = selectedDestination else { return }
         let tier = selectedTier
-        let newOrder = DeliveryOrder(
-            destinationTitle: dest.title,
-            originTitle: originAddress,
-            tierName: tier.name,
-            priceText: tier.formattedPrice,
-            dateText: "Agora",
-            statusText: "Entregador a caminho"
-        )
-        orders.insert(newOrder, at: 0)
-        activeOrderConfirmed = true
-        showToast("Entrega \(tier.name) solicitada com sucesso!")
+        trackingStage = .searchingDriver
+        driverProgress = 0.0
+        assignedDriverName = selectedTransportChoice == .bicycle ? "Lucas Ferreira (Bike)" : "Rafael Costa (Moto)"
+        assignedDriverPlate = selectedTransportChoice == .bicycle ? "BIKE-204" : "MOTO-881"
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+            guard let self, self.trackingStage == .searchingDriver else { return }
+            self.trackingStage = .driverAssigned
+            self.orders.insert(
+                DeliveryOrder(
+                    destinationTitle: dest.title,
+                    originTitle: self.currentStreetName,
+                    tierName: tier.transport.rawValue,
+                    priceText: tier.formattedPrice,
+                    dateText: "Agora",
+                    statusText: "Em andamento"
+                ),
+                at: 0
+            )
+            self.beginLiveDriverMovement()
+        }
+    }
+
+    func cancelSearchingDriver() {
+        trackingTimer?.invalidate()
+        trackingStage = .quote
+        driverProgress = 0.0
+    }
+
+    private func beginLiveDriverMovement() {
+        trackingTimer?.invalidate()
+        trackingTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] timer in
+            Task { @MainActor in
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                if self.driverProgress < 0.35 {
+                    self.driverProgress += 0.05
+                    self.trackingStage = .driverAssigned
+                } else if self.driverProgress < 1.0 {
+                    self.driverProgress = min(1.0, self.driverProgress + 0.05)
+                    self.trackingStage = .onTheWay
+                } else {
+                    self.trackingStage = .delivered
+                    if !self.orders.isEmpty {
+                        let first = self.orders[0]
+                        self.orders[0] = DeliveryOrder(
+                            destinationTitle: first.destinationTitle,
+                            originTitle: first.originTitle,
+                            tierName: first.tierName,
+                            priceText: first.priceText,
+                            dateText: "Concluída agora",
+                            statusText: "Entregue"
+                        )
+                    }
+                    timer.invalidate()
+                }
+            }
+        }
     }
 
     func acceptDriverJob(_ id: UUID) {
@@ -226,7 +364,7 @@ final class EntregasStore: ObservableObject {
     }
 
     func advanceFromWelcomeSplash() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
             guard let self, self.flowStep == .welcomeSplash else { return }
             withAnimation(.easeInOut(duration: 0.25)) {
                 self.flowStep = .main
@@ -236,7 +374,7 @@ final class EntregasStore: ObservableObject {
 
     func showToast(_ message: String) {
         toastMessage = message
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             if self?.toastMessage == message {
                 self?.toastMessage = nil
             }
@@ -244,6 +382,7 @@ final class EntregasStore: ObservableObject {
     }
 
     func resetToLogin() {
+        trackingTimer?.invalidate()
         showQuoteMapScreen = false
         showPlanDeliverySheet = false
         agreedTerms = false

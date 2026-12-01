@@ -68,23 +68,31 @@ enum MainTab: Int, CaseIterable {
     }
 }
 
-enum ServiceMode: String, CaseIterable {
-    case deliveries = "EntregaLeve"
-    case markets = "Mercados"
+enum TrackingStage: Equatable {
+    case quote
+    case searchingDriver
+    case driverAssigned
+    case onTheWay
+    case delivered
+}
 
-    var icon: String {
-        switch self {
-        case .deliveries: return "bicycle"
-        case .markets: return "bag"
-        }
-    }
+struct PartnerStore: Identifiable {
+    let id = UUID()
+    let name: String
+    let category: String
+    let address: String
+    let etaText: String
+    let icon: String
+    let coordinate: CLLocationCoordinate2D
 }
 
 struct DeliveryTier: Identifiable, Equatable {
     let id: String
     let name: String
+    let transport: TransportType
     let etaMinutes: Int
     let arrivalClock: String
+    let distanceKm: Double
     let capacityLabel: String
     let price: Double
     let icon: String
@@ -92,6 +100,10 @@ struct DeliveryTier: Identifiable, Equatable {
 
     var formattedPrice: String {
         String(format: "R$ %.2f", price).replacingOccurrences(of: ".", with: ",")
+    }
+
+    var formattedKm: String {
+        String(format: "%.1f km", distanceKm).replacingOccurrences(of: ".", with: ",")
     }
 }
 

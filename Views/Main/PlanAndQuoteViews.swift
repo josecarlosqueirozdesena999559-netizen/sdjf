@@ -1,7 +1,7 @@
 import SwiftUI
 import MapKit
 
-// MARK: - Tela 8: Planeje sua próxima entrega
+// MARK: - Tela de Destino: Onde você está -> Para onde vai
 struct PlanDeliverySheetView: View {
     @EnvironmentObject var store: EntregasStore
     @Environment(\.dismiss) private var dismiss
@@ -9,14 +9,13 @@ struct PlanDeliverySheetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Header
             HStack(spacing: 14) {
                 Button { dismiss() } label: {
                     Image(systemName: "arrow.left")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundColor(ELColors.ink)
                 }
-                Text("Planeje sua próxima entrega")
+                Text("Definir entrega")
                     .font(.el(20, weight: .bold))
                     .foregroundColor(ELColors.ink)
                 Spacer()
@@ -25,117 +24,83 @@ struct PlanDeliverySheetView: View {
             .padding(.top, 18)
             .padding(.bottom, 14)
 
-            // Pills: Enviar agora | Para mim
+            // Seletor Bike ou Moto
             HStack(spacing: 10) {
-                Menu {
-                    Button("Enviar agora") { store.scheduleOption = "Enviar agora" }
-                    Button("Agendar para hoje") { store.scheduleOption = "Agendar para hoje" }
-                } label: {
-                    pillSelector(icon: "clock.fill", label: store.scheduleOption)
-                }
-
-                Menu {
-                    Button("Para mim") { store.recipientOption = "Para mim" }
-                    Button("Para outro contato") { store.recipientOption = "Outro contato" }
-                } label: {
-                    pillSelector(icon: "person.fill", label: store.recipientOption)
+                ForEach(TransportType.allCases, id: \.rawValue) { item in
+                    let active = store.selectedTransportChoice == item
+                    Button {
+                        store.selectedTransportChoice = item
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: item.icon)
+                                .font(.system(size: 13, weight: .semibold))
+                            Text(item.rawValue)
+                                .font(.el(13, weight: .semibold))
+                        }
+                        .foregroundColor(active ? .white : ELColors.ink)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(active ? ELColors.graphite900 : ELColors.surfaceSoft)
+                        .clipShape(Capsule())
+                    }
                 }
                 Spacer()
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 14)
 
-            // Caixa dupla Origem + Destino com linha conectora
+            // Caixa Origem ("Onde você está") + Destino ("Para onde vai")
             HStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    VStack(spacing: 0) {
-                        Circle()
-                            .stroke(ELColors.graphite900, lineWidth: 3)
-                            .frame(width: 10, height: 10)
-                        Rectangle()
-                            .fill(ELColors.graphite900)
-                            .frame(width: 2, height: 28)
-                        RoundedRectangle(cornerRadius: 2)
-                            .stroke(ELColors.graphite900, lineWidth: 3)
-                            .frame(width: 10, height: 10)
-                    }
-                    .padding(.leading, 14)
-
-                    VStack(spacing: 0) {
-                        TextField("Origem", text: $store.originAddress)
-                            .font(.el(14, weight: .regular))
-                            .foregroundColor(ELColors.ink)
-                            .frame(height: 42)
-
-                        Divider().background(ELColors.line)
-
-                        TextField("Para onde?", text: $store.destinationQuery)
-                            .font(.el(15, weight: .medium))
-                            .foregroundColor(ELColors.ink)
-                            .frame(height: 42)
-                            .focused($destFocused)
-                    }
-                    .padding(.trailing, 10)
+                VStack(spacing: 0) {
+                    Circle()
+                        .stroke(ELColors.graphite900, lineWidth: 3)
+                        .frame(width: 10, height: 10)
+                    Rectangle()
+                        .fill(ELColors.graphite900)
+                        .frame(width: 2, height: 34)
+                    RoundedRectangle(cornerRadius: 2)
+                        .stroke(ELColors.graphite900, lineWidth: 3)
+                        .frame(width: 10, height: 10)
                 }
-                .background(ELColors.surface)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(ELColors.graphite900, lineWidth: 1.5)
-                )
+                .padding(.leading, 14)
 
-                Button {
-                    store.showToast("Parada adicional pronta para inserir.")
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .semibold))
+                VStack(spacing: 0) {
+                    TextField("Onde você está (nome da rua)", text: $store.currentStreetName)
+                        .font(.el(14, weight: .regular))
                         .foregroundColor(ELColors.ink)
-                        .frame(width: 40, height: 40)
-                        .background(ELColors.surfaceSoft)
-                        .clipShape(Circle())
-                }
-            }
-            .padding(.horizontal, 20)
+                        .frame(height: 44)
 
-            // Atalhos horizontais (Adicionar casa, trabalho, locais)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 18) {
-                    shortcutChip(icon: "house", label: "Adicionar casa") {
-                        store.selectDestinationAndOpenQuote(store.quickDestinations[0])
-                    }
-                    shortcutChip(icon: "briefcase", label: "Adicionar trabalho") {
-                        store.selectDestinationAndOpenQuote(store.quickDestinations[1])
-                    }
-                    shortcutChip(icon: "star", label: "Locais salvos") {
-                        store.selectDestinationAndOpenQuote(store.quickDestinations[2])
-                    }
+                    Divider().background(ELColors.line)
+
+                    TextField("Para onde vai?", text: $store.destinationQuery)
+                        .font(.el(15, weight: .semibold))
+                        .foregroundColor(ELColors.ink)
+                        .frame(height: 44)
+                        .focused($destFocused)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .padding(.trailing, 12)
             }
+            .background(ELColors.surface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(ELColors.graphite900, lineWidth: 1.5)
+            )
+            .padding(.horizontal, 20)
+            .padding(.bottom, 14)
 
             Divider().background(ELColors.lineSoft)
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    // Ações de mapa/cidade do modelo
-                    actionRow(icon: "globe", title: "Pesquisar em uma cidade diferente") {
-                        store.selectDestinationAndOpenQuote(store.quickDestinations[3])
-                    }
-                    Divider().background(ELColors.lineSoft).padding(.leading, 64)
-                    actionRow(icon: "mappin.and.ellipse", title: "Defina a localização no mapa") {
-                        store.selectDestinationAndOpenQuote(store.quickDestinations[0])
-                    }
-                    Divider().background(ELColors.lineSoft)
-
                     ForEach(store.filteredSuggestions) { suggestion in
                         Button {
                             store.selectDestinationAndOpenQuote(suggestion)
                         } label: {
                             HStack(spacing: 14) {
-                                Image(systemName: suggestion.isUnavailableArea ? "exclamationmark.triangle" : "mappin.circle.fill")
-                                    .font(.system(size: 18))
-                                    .foregroundColor(suggestion.isUnavailableArea ? ELColors.danger : ELColors.graphite900)
-                                    .frame(width: 36, height: 36)
+                                Image(systemName: suggestion.isUnavailableArea ? "exclamationmark.triangle" : "mappin.and.ellipse")
+                                    .font(.system(size: 17))
+                                    .foregroundColor(ELColors.ink)
+                                    .frame(width: 38, height: 38)
                                     .background(ELColors.surfaceSoft)
                                     .clipShape(Circle())
 
@@ -149,11 +114,14 @@ struct PlanDeliverySheetView: View {
                                         .lineLimit(1)
                                 }
                                 Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(ELColors.mutedLight)
                             }
                             .padding(.horizontal, 20)
                             .padding(.vertical, 13)
                         }
-                        Divider().background(ELColors.lineSoft).padding(.leading, 70)
+                        Divider().background(ELColors.lineSoft).padding(.leading, 72)
                     }
                 }
             }
@@ -163,71 +131,29 @@ struct PlanDeliverySheetView: View {
             destFocused = true
         }
     }
-
-    private func pillSelector(icon: String, label: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-            Text(label)
-                .font(.el(13, weight: .semibold))
-            Image(systemName: "chevron.down")
-                .font(.system(size: 10, weight: .semibold))
-        }
-        .foregroundColor(ELColors.ink)
-        .padding(.horizontal, 14)
-        .frame(height: 36)
-        .background(ELColors.surfaceSoft)
-        .clipShape(Capsule())
-    }
-
-    private func shortcutChip(icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .medium))
-                Text(label)
-                    .font(.el(13.5, weight: .semibold))
-            }
-            .foregroundColor(ELColors.ink)
-        }
-    }
-
-    private func actionRow(icon: String, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.system(size: 17))
-                    .foregroundColor(ELColors.ink)
-                    .frame(width: 36, height: 36)
-                    .background(ELColors.surfaceSoft)
-                    .clipShape(Circle())
-                Text(title)
-                    .font(.el(15, weight: .medium))
-                    .foregroundColor(ELColors.ink)
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 13)
-        }
-    }
 }
 
-// MARK: - Telas 9 e 10: Mapa + Escolher uma entrega (ou Nenhuma entrega disponível)
+// MARK: - Mapa Uber-style com Zoom, Cotação (valores/km/horário), Procurando e Rastreio
 struct QuoteMapScreen: View {
     @EnvironmentObject var store: EntregasStore
     @Environment(\.dismiss) private var dismiss
+    @State private var currentRegion: MKCoordinateRegion = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: -3.7840, longitude: -38.4835),
+        span: MKCoordinateSpan(latitudeDelta: 0.032, longitudeDelta: 0.032)
+    )
     @State private var cameraPosition: MapCameraPosition = .automatic
+    @State private var searchPulse = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            // Mapa real MapKit cobrindo toda a área superior
+            // Mapa com zoom controlável
             Map(position: $cameraPosition) {
-                Marker("Origem", coordinate: store.originCoordinate)
+                Marker("Coleta", coordinate: store.originCoordinate)
                     .tint(ELColors.graphite900)
 
                 if let dest = store.selectedDestination {
                     Marker(dest.title, coordinate: dest.coordinate)
-                        .tint(ELColors.danger)
+                        .tint(ELColors.graphite950)
 
                     if !store.routeUnavailable {
                         MapPolyline(coordinates: [
@@ -241,14 +167,30 @@ struct QuoteMapScreen: View {
                         .stroke(ELColors.graphite950, lineWidth: 4.5)
                     }
                 }
+
+                // Pino do entregador se movendo em tempo real durante o rastreio
+                if store.trackingStage == .driverAssigned || store.trackingStage == .onTheWay || store.trackingStage == .delivered {
+                    Annotation(store.assignedDriverName, coordinate: store.currentDriverCoordinate) {
+                        ZStack {
+                            Circle()
+                                .fill(ELColors.graphite950)
+                                .frame(width: 38, height: 38)
+                                .shadow(color: ELColors.graphite950.opacity(0.25), radius: 6, y: 2)
+                            Image(systemName: store.selectedTransportChoice.icon)
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                    }
+                }
             }
             .mapStyle(.standard(elevation: .flat, emphasis: .muted))
             .ignoresSafeArea()
 
-            // Topbar flutuante: Botão voltar + pílula do endereço (fiel ao modelo)
+            // Topbar flutuante + controles de Zoom estilo Uber (+ / - / centralizar)
             VStack {
                 HStack(spacing: 10) {
                     Button {
+                        store.cancelSearchingDriver()
                         dismiss()
                     } label: {
                         Image(systemName: "arrow.left")
@@ -261,18 +203,22 @@ struct QuoteMapScreen: View {
                     }
 
                     Button {
-                        dismiss()
-                        store.showPlanDeliverySheet = true
+                        if store.trackingStage == .quote {
+                            dismiss()
+                            store.showPlanDeliverySheet = true
+                        }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 5) {
-                                Circle().fill(ELColors.graphite800).frame(width: 7, height: 7)
-                                Text(store.originAddress)
+                                Image(systemName: "mappin.and.ellipse")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundColor(ELColors.ink)
+                                Text(store.currentStreetName)
                                     .font(.el(11.5, weight: .regular))
                                     .foregroundColor(ELColors.muted)
                                     .lineLimit(1)
                             }
-                            Text(store.selectedDestination?.title ?? "Destino selecionado")
+                            Text(store.selectedDestination?.title ?? "Destino")
                                 .font(.el(13.5, weight: .bold))
                                 .foregroundColor(ELColors.ink)
                                 .lineLimit(1)
@@ -288,55 +234,133 @@ struct QuoteMapScreen: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
 
+                // Controles de Zoom à direita
+                HStack {
+                    Spacer()
+                    VStack(spacing: 8) {
+                        Button { applyZoom(factor: 0.6) } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(ELColors.ink)
+                                .frame(width: 40, height: 40)
+                                .background(ELColors.surface)
+                                .clipShape(Circle())
+                                .shadow(color: ELColors.graphite950.opacity(0.14), radius: 6, y: 2)
+                        }
+
+                        Button { applyZoom(factor: 1.6) } label: {
+                            Image(systemName: "minus")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundColor(ELColors.ink)
+                                .frame(width: 40, height: 40)
+                                .background(ELColors.surface)
+                                .clipShape(Circle())
+                                .shadow(color: ELColors.graphite950.opacity(0.14), radius: 6, y: 2)
+                        }
+
+                        Button { resetCamera() } label: {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(ELColors.ink)
+                                .frame(width: 40, height: 40)
+                                .background(ELColors.surface)
+                                .clipShape(Circle())
+                                .shadow(color: ELColors.graphite950.opacity(0.14), radius: 6, y: 2)
+                        }
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.top, 12)
+                }
+
                 Spacer()
             }
 
-            // Bottom Sheet (fiel às telas 9 e 10)
+            // Bottom Sheet conforme o estágio
             if store.routeUnavailable {
                 unavailableBottomSheet
             } else {
-                chooseDeliveryBottomSheet
+                switch store.trackingStage {
+                case .quote:
+                    chooseDeliveryBottomSheet
+                case .searchingDriver:
+                    searchingDriverBottomSheet
+                case .driverAssigned, .onTheWay, .delivered:
+                    liveTrackingBottomSheet
+                }
             }
         }
         .onAppear {
-            updateCamera()
+            resetCamera()
+        }
+        .onChange(of: store.driverProgress) { _, _ in
+            if store.trackingStage == .driverAssigned || store.trackingStage == .onTheWay {
+                let center = store.currentDriverCoordinate
+                currentRegion = MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: center.latitude - 0.004, longitude: center.longitude),
+                    span: MKCoordinateSpan(latitudeDelta: 0.018, longitudeDelta: 0.018)
+                )
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    cameraPosition = .region(currentRegion)
+                }
+            }
         }
     }
 
-    private func updateCamera() {
+    private func applyZoom(factor: Double) {
+        let newLat = min(0.25, max(0.004, currentRegion.span.latitudeDelta * factor))
+        let newLon = min(0.25, max(0.004, currentRegion.span.longitudeDelta * factor))
+        currentRegion.span = MKCoordinateSpan(latitudeDelta: newLat, longitudeDelta: newLon)
+        withAnimation(.easeInOut(duration: 0.25)) {
+            cameraPosition = .region(currentRegion)
+        }
+    }
+
+    private func resetCamera() {
         let dest = store.selectedDestination?.coordinate ?? store.originCoordinate
         let midLat = (store.originCoordinate.latitude + dest.latitude) / 2 - 0.008
         let midLon = (store.originCoordinate.longitude + dest.longitude) / 2
-        let span = MKCoordinateSpan(latitudeDelta: 0.036, longitudeDelta: 0.036)
-        cameraPosition = .region(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: midLat, longitude: midLon), span: span))
+        currentRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: midLat, longitude: midLon),
+            span: MKCoordinateSpan(latitudeDelta: 0.036, longitudeDelta: 0.036)
+        )
+        withAnimation(.easeInOut(duration: 0.3)) {
+            cameraPosition = .region(currentRegion)
+        }
     }
 
-    // Tela 9: Escolher uma entrega
+    // Estágio 1: Escolha Bike ou Moto + Valores + KM + Horário de chegada
     private var chooseDeliveryBottomSheet: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Capsule()
                 .fill(ELColors.line)
                 .frame(width: 42, height: 4)
                 .padding(.top, 10)
 
-            Text(store.activeOrderConfirmed ? "Entregador a caminho" : "Escolher uma entrega")
-                .font(.el(19, weight: .bold))
-                .foregroundColor(ELColors.ink)
+            HStack {
+                Text("Escolher entregador")
+                    .font(.el(19, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                Spacer()
+                Text("\(store.selectedTier.formattedKm) · Chegada \(store.selectedTier.arrivalClock)")
+                    .font(.el(12.5, weight: .semibold))
+                    .foregroundColor(ELColors.muted)
+            }
+            .padding(.horizontal, 18)
 
             Divider().background(ELColors.lineSoft)
 
             VStack(spacing: 10) {
                 ForEach(store.availableTiers) { tier in
-                    let isSelected = store.selectedTierId == tier.id
+                    let isSelected = store.selectedTransportChoice == tier.transport
                     Button {
-                        store.selectedTierId = tier.id
+                        store.selectedTransportChoice = tier.transport
                     } label: {
                         HStack(spacing: 14) {
                             Image(systemName: tier.icon)
-                                .font(.system(size: 24, weight: .medium))
-                                .foregroundColor(ELColors.graphite900)
-                                .frame(width: 54, height: 46)
-                                .background(ELColors.surfaceSoft)
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundColor(isSelected ? .white : ELColors.ink)
+                                .frame(width: 52, height: 46)
+                                .background(isSelected ? ELColors.graphite900 : ELColors.surfaceSoft)
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
                             VStack(alignment: .leading, spacing: 3) {
@@ -344,15 +368,12 @@ struct QuoteMapScreen: View {
                                     Text(tier.name)
                                         .font(.el(16, weight: .bold))
                                         .foregroundColor(ELColors.ink)
-                                    Image(systemName: "shippingbox")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(ELColors.muted)
-                                    Text(tier.capacityLabel)
+                                    Text("· \(tier.capacityLabel)")
                                         .font(.el(12, weight: .medium))
                                         .foregroundColor(ELColors.muted)
                                 }
-                                Text("\(tier.arrivalClock) · \(tier.etaMinutes) min")
-                                    .font(.el(13, weight: .regular))
+                                Text("\(tier.formattedKm) · \(tier.etaMinutes) min · Chega às \(tier.arrivalClock)")
+                                    .font(.el(12.5, weight: .regular))
                                     .foregroundColor(ELColors.muted)
                             }
 
@@ -375,7 +396,7 @@ struct QuoteMapScreen: View {
             }
             .padding(.horizontal, 16)
 
-            // Forma de pagamento (Apple Pay / Pix)
+            // Forma de pagamento
             Menu {
                 ForEach(PaymentOption.allCases, id: \.rawValue) { opt in
                     Button(opt.rawValue) { store.selectedPayment = opt }
@@ -399,42 +420,23 @@ struct QuoteMapScreen: View {
                         .foregroundColor(ELColors.muted)
                 }
                 .padding(.horizontal, 14)
-                .frame(height: 46)
+                .frame(height: 44)
                 .background(ELColors.surface)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(ELColors.lineSoft, lineWidth: 1))
                 .padding(.horizontal, 16)
             }
 
-            // Botão principal + Agendar
-            HStack(spacing: 10) {
-                Button {
-                    if store.activeOrderConfirmed {
-                        dismiss()
-                        store.selectedTab = .activity
-                    } else {
-                        store.confirmDeliveryOrder()
-                    }
-                } label: {
-                    Text(store.activeOrderConfirmed ? "Acompanhar em Atividade" : "Escolha \(store.selectedTier.name)")
-                        .font(.el(16, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(ELColors.graphite900)
-                        .clipShape(Capsule())
-                }
-
-                Button {
-                    store.showToast("Entrega agendada para hoje.")
-                } label: {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(ELColors.ink)
-                        .frame(width: 52, height: 52)
-                        .background(ELColors.surfaceSoft)
-                        .clipShape(Circle())
-                }
+            Button {
+                store.startSearchingAndTrackingDriver()
+            } label: {
+                Text("Chamar \(store.selectedTier.name) · \(store.selectedTier.formattedPrice)")
+                    .font(.el(16, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(ELColors.graphite950)
+                    .clipShape(Capsule())
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 18)
@@ -444,7 +446,171 @@ struct QuoteMapScreen: View {
         .shadow(color: ELColors.graphite950.opacity(0.16), radius: 18, y: -4)
     }
 
-    // Tela 10: Nenhuma entrega disponível (fiel ao modelo)
+    // Estágio 2: Carregamento "Procurando entregadores..."
+    private var searchingDriverBottomSheet: some View {
+        VStack(spacing: 16) {
+            Capsule()
+                .fill(ELColors.line)
+                .frame(width: 42, height: 4)
+                .padding(.top, 10)
+
+            ZStack {
+                Circle()
+                    .stroke(ELColors.line, lineWidth: 2)
+                    .frame(width: 82, height: 82)
+                    .scaleEffect(searchPulse ? 1.25 : 0.85)
+                    .opacity(searchPulse ? 0.15 : 0.7)
+                    .animation(.easeOut(duration: 1.1).repeatForever(autoreverses: false), value: searchPulse)
+
+                Circle()
+                    .fill(ELColors.graphite950)
+                    .frame(width: 56, height: 56)
+
+                Image(systemName: store.selectedTransportChoice.icon)
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundColor(.white)
+            }
+            .padding(.top, 8)
+            .onAppear { searchPulse = true }
+
+            Text("Procurando entregadores...")
+                .font(.el(19, weight: .bold))
+                .foregroundColor(ELColors.ink)
+
+            Text("Conectando você ao entregador de \(store.selectedTransportChoice.rawValue.lowercased()) mais próximo · \(store.selectedTier.formattedKm)")
+                .font(.el(13.5, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+
+            ProgressView()
+                .tint(ELColors.graphite900)
+                .padding(.vertical, 4)
+
+            Button {
+                store.cancelSearchingDriver()
+            } label: {
+                Text("Cancelar busca")
+                    .font(.el(14.5, weight: .semibold))
+                    .foregroundColor(ELColors.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(ELColors.surfaceSoft)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(ELColors.line, lineWidth: 1))
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+        }
+        .frame(maxWidth: .infinity)
+        .background(ELColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .shadow(color: ELColors.graphite950.opacity(0.16), radius: 18, y: -4)
+    }
+
+    // Estágio 3: Rastreio em tempo real do entregador
+    private var liveTrackingBottomSheet: some View {
+        let remainingKm = max(0.0, store.selectedTier.distanceKm * (1.0 - store.driverProgress))
+        let remainingKmText = String(format: "%.1f km", remainingKm).replacingOccurrences(of: ".", with: ",")
+        let statusTitle: String = {
+            switch store.trackingStage {
+            case .driverAssigned: return "Entregador indo retirar"
+            case .onTheWay: return "A caminho do destino"
+            case .delivered: return "Entrega concluída!"
+            default: return "Acompanhando entrega"
+            }
+        }()
+
+        return VStack(spacing: 14) {
+            Capsule()
+                .fill(ELColors.line)
+                .frame(width: 42, height: 4)
+                .padding(.top, 10)
+
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(statusTitle)
+                        .font(.el(19, weight: .bold))
+                        .foregroundColor(ELColors.ink)
+                    Text("Previsão: \(store.selectedTier.arrivalClock) · Restam \(remainingKmText)")
+                        .font(.el(13, weight: .medium))
+                        .foregroundColor(ELColors.muted)
+                }
+                Spacer()
+                Text(store.selectedTier.formattedPrice)
+                    .font(.el(16, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+            }
+            .padding(.horizontal, 18)
+
+            // Barra de progresso da entrega
+            ProgressView(value: store.driverProgress)
+                .tint(ELColors.graphite950)
+                .padding(.horizontal, 18)
+
+            // Card do entregador
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(ELColors.graphite950)
+                        .frame(width: 48, height: 48)
+                    Image(systemName: store.selectedTransportChoice.icon)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundColor(.white)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(store.assignedDriverName)
+                        .font(.el(15, weight: .bold))
+                        .foregroundColor(ELColors.ink)
+                    HStack(spacing: 6) {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(ELColors.ink)
+                        Text("\(store.assignedDriverRating) · Código \(store.assignedDriverPlate)")
+                            .font(.el(12.5, weight: .regular))
+                            .foregroundColor(ELColors.muted)
+                    }
+                }
+
+                Spacer()
+
+                Text("\(Int(store.driverProgress * 100))%")
+                    .font(.el(14, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(ELColors.surfaceSoft)
+                    .clipShape(Capsule())
+            }
+            .padding(12)
+            .background(ELColors.canvas)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(ELColors.line, lineWidth: 1))
+            .padding(.horizontal, 16)
+
+            Button {
+                store.cancelSearchingDriver()
+                dismiss()
+                store.selectedTab = .activity
+            } label: {
+                Text(store.trackingStage == .delivered ? "Concluir e ver em Atividade" : "Ver resumo em Atividade")
+                    .font(.el(15.5, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(ELColors.graphite950)
+                    .clipShape(Capsule())
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 18)
+        }
+        .background(ELColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .shadow(color: ELColors.graphite950.opacity(0.16), radius: 18, y: -4)
+    }
+
+    // Área fora de cobertura
     private var unavailableBottomSheet: some View {
         VStack(spacing: 18) {
             Capsule()
@@ -452,16 +618,12 @@ struct QuoteMapScreen: View {
                 .frame(width: 42, height: 4)
                 .padding(.top, 10)
 
-            Spacer().frame(height: 24)
+            Spacer().frame(height: 18)
 
             ZStack {
                 Circle()
                     .fill(ELColors.graphite950)
                     .frame(width: 68, height: 68)
-                    .overlay(
-                        Circle()
-                            .stroke(ELColors.danger, lineWidth: 4)
-                    )
                 Text("!")
                     .font(.el(30, weight: .bold))
                     .foregroundColor(.white)
@@ -477,8 +639,6 @@ struct QuoteMapScreen: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
 
-            Spacer().frame(height: 16)
-
             Button {
                 dismiss()
                 store.showPlanDeliverySheet = true
@@ -488,7 +648,7 @@ struct QuoteMapScreen: View {
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
-                    .background(ELColors.graphite900)
+                    .background(ELColors.graphite950)
                     .clipShape(Capsule())
             }
             .padding(.horizontal, 20)
