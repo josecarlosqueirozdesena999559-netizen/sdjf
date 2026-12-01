@@ -35,6 +35,8 @@ struct EntregaLeveApp: App {
                         AcceptTermsView()
                     case .pushPermission:
                         PushPermissionView()
+                    case .locationPermission:
+                        LocationPermissionStepView()
                     case .welcomeSplash:
                         WelcomeSplashView()
                     case .main:

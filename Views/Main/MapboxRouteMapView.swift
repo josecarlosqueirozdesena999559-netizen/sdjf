@@ -24,30 +24,23 @@ struct MapboxRouteMapView: UIViewRepresentable {
         map.showsCompass = false
         map.showsScale = false
         map.showsBuildings = true
-        map.overrideUserInterfaceStyle = .dark
+        map.overrideUserInterfaceStyle = .light
         map.pointOfInterestFilter = .excludingAll
 
-        // Mapa escuro 3D noturno igual ao site (SISTE-Claro: mapbox standard night / dark-v11)
+        let config = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        config.pointOfInterestFilter = .excludingAll
+        map.preferredConfiguration = config
+
+        // Se token Mapbox estiver configurado, aplica tiles light-v11 sem apagar o mapa base em caso de falha
         if !mapboxToken.isEmpty {
-            let template = "https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{z}/{x}/{y}@2x?access_token=\(mapboxToken)"
+            let template = "https://api.mapbox.com/styles/v1/mapbox/light-v11/tiles/256/{z}/{x}/{y}@2x?access_token=\(mapboxToken)"
             let overlay = MKTileOverlay(urlTemplate: template)
-            overlay.canReplaceMapContent = true
+            overlay.canReplaceMapContent = false
             overlay.maximumZ = 20
             map.addOverlay(overlay, level: .aboveLabels)
-        } else {
-            let config = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .default)
-            config.pointOfInterestFilter = .excludingAll
-            map.preferredConfiguration = config
         }
 
         map.setRegion(region, animated: false)
-        let camera = MKMapCamera(
-            lookingAtCenter: region.center,
-            fromDistance: 1200,
-            pitch: 52,
-            heading: 342
-        )
-        map.setCamera(camera, animated: false)
         return map
     }
 
@@ -131,8 +124,8 @@ struct MapboxRouteMapView: UIViewRepresentable {
             }
             if let line = overlay as? MKPolyline {
                 let renderer = MKPolylineRenderer(polyline: line)
-                renderer.strokeColor = UIColor(red: 0.37, green: 0.88, blue: 0.65, alpha: 1.0)
-                renderer.lineWidth = 5.0
+                renderer.strokeColor = UIColor.black
+                renderer.lineWidth = 4.5
                 renderer.lineCap = .round
                 renderer.lineJoin = .round
                 return renderer

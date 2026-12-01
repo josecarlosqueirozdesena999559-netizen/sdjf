@@ -14,6 +14,7 @@ enum AppFlowStep: Equatable {
     case registerPassword
     case acceptTerms
     case pushPermission
+    case locationPermission
     case welcomeSplash
     case main
 }

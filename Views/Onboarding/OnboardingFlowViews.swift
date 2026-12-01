@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import UserNotifications
 
 // MARK: - Botão Voltar só com ícone (limpo e responsivo)
 private struct TopBackPillButton: View {
@@ -1022,8 +1023,51 @@ struct PushPermissionView: View {
                 .lineSpacing(4)
                 .padding(.bottom, 28)
 
-            PrimaryStepButton(title: "Continuar") {
-                store.flowStep = .welcomeSplash
+            PrimaryStepButton(title: "Avançar") {
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                    DispatchQueue.main.async {
+                        store.flowStep = .locationPermission
+                    }
+                }
+            }
+            .padding(.bottom, 24)
+        }
+    }
+}
+
+// MARK: - Permissão de Localização Real
+struct LocationPermissionStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        ResponsiveStepContainer {
+            TopBackPillButton {
+                store.flowStep = .pushPermission
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 28)
+
+            PinRouteDiscArt(size: 136)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 24)
+
+            Text("Ative sua localização")
+                .font(.el(26, weight: .bold))
+                .tracking(-0.5)
+                .foregroundColor(ELColors.ink)
+                .padding(.bottom, 8)
+
+            Text("Precisamos da sua localização para identificar sua rua real, conectar lojas próximas e calcular a rota exata no mapa.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .lineSpacing(4)
+                .padding(.bottom, 28)
+
+            PrimaryStepButton(title: "Permitir localização") {
+                store.requestCurrentLocation()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    store.flowStep = .welcomeSplash
+                }
             }
             .padding(.bottom, 24)
         }

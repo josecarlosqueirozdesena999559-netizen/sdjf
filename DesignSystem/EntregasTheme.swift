@@ -26,10 +26,10 @@ enum ELColors {
     static let success      = Color(hex: "#05944F")
 
     // Cores dos ícones ilustrados do modelo (Entrega Leve)
-    static let coralTop     = Color(hex: "#FF7852")
-    static let coralBottom  = Color(hex: "#D94F2A")
-    static let greenCheck   = Color(hex: "#27AE60")
-    static let goldCoin     = Color(hex: "#F4C244")
+    static let coralTop     = Color(hex: "#2B2D30")
+    static let coralBottom  = Color(hex: "#000000")
+    static let greenCheck   = Color(hex: "#111111")
+    static let goldCoin     = Color(hex: "#D1D5DB")
     static let silverTop    = Color(hex: "#F5F6F8")
     static let silverBot    = Color(hex: "#CFD5DC")
 }
@@ -99,27 +99,27 @@ struct PinRouteDiscArt: View {
                 .shadow(color: Color.black.opacity(0.08), radius: 10 * s, y: 5 * s)
                 .offset(y: 36 * s)
 
-            // Rota tracejada no disco
+            // Rota tracejada no disco (P&B)
             Path { p in
                 p.move(to: CGPoint(x: 24 * s, y: 112 * s))
                 p.addQuadCurve(to: CGPoint(x: 124 * s, y: 112 * s), control: CGPoint(x: 75 * s, y: 92 * s))
             }
-            .stroke(ELColors.coralTop, style: StrokeStyle(lineWidth: 3 * s, lineCap: .round, dash: [6 * s, 6 * s]))
+            .stroke(Color.black.opacity(0.35), style: StrokeStyle(lineWidth: 3 * s, lineCap: .round, dash: [6 * s, 6 * s]))
             .frame(width: 150 * s, height: 150 * s)
 
-            // Pino coral 3D limpo
+            // Pino 3D preto e branco limpo
             VStack(spacing: -6 * s) {
                 ZStack {
                     Circle()
-                        .fill(LinearGradient(colors: [ELColors.coralTop, ELColors.coralBottom], startPoint: .top, endPoint: .bottom))
+                        .fill(LinearGradient(colors: [Color(hex: "#2B2D30"), Color.black], startPoint: .top, endPoint: .bottom))
                         .frame(width: 58 * s, height: 58 * s)
-                        .shadow(color: ELColors.coralBottom.opacity(0.3), radius: 8 * s, y: 4 * s)
+                        .shadow(color: Color.black.opacity(0.24), radius: 8 * s, y: 4 * s)
                     Circle()
                         .fill(Color.white)
                         .frame(width: 22 * s, height: 22 * s)
                 }
                 TrianglePointer()
-                    .fill(ELColors.coralBottom)
+                    .fill(Color.black)
                     .frame(width: 28 * s, height: 22 * s)
             }
             .offset(y: -8 * s)
@@ -150,7 +150,7 @@ struct PhoneCheckArt: View {
                         .overlay(
                             VStack(alignment: .leading, spacing: 8 * s) {
                                 Capsule().fill(Color(hex: "#E5E7EB")).frame(width: 42 * s, height: 6 * s)
-                                Capsule().fill(ELColors.coralTop.opacity(0.85)).frame(width: 48 * s, height: 7 * s)
+                                Capsule().fill(Color.black).frame(width: 48 * s, height: 7 * s)
                                 Capsule().fill(Color(hex: "#E5E7EB")).frame(width: 34 * s, height: 6 * s)
                                 Spacer()
                             }
@@ -313,36 +313,36 @@ struct GlobalKeyboardDismissInstaller: UIViewRepresentable {
     }
 }
 
-// MARK: - Paleta 3D Flat do Site (SISTE-Claro)
+// MARK: - Paleta Estritamente Preto e Branco (Fiel ao Uber / Site P&B)
 enum ELSiteGradients {
     static let coral = LinearGradient(
-        colors: [Color(red: 1.0, green: 0.54, blue: 0.38), Color(red: 0.85, green: 0.31, blue: 0.18)],
+        colors: [Color(red: 0.18, green: 0.19, blue: 0.21), Color.black],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let whiteSilver = LinearGradient(
-        colors: [.white, Color(red: 0.87, green: 0.89, blue: 0.90)],
+        colors: [.white, Color(red: 0.85, green: 0.87, blue: 0.89)],
         startPoint: .top,
         endPoint: .bottom
     )
     static let darkGraphite = LinearGradient(
-        colors: [Color(red: 0.30, green: 0.33, blue: 0.36), Color(red: 0.12, green: 0.14, blue: 0.16)],
+        colors: [Color(red: 0.25, green: 0.27, blue: 0.30), Color(red: 0.08, green: 0.09, blue: 0.10)],
         startPoint: .top,
         endPoint: .bottom
     )
     static let emerald = LinearGradient(
-        colors: [Color(red: 0.37, green: 0.88, blue: 0.65), Color(red: 0.12, green: 0.62, blue: 0.40)],
+        colors: [Color(red: 0.28, green: 0.30, blue: 0.33), Color.black],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     static let gold = LinearGradient(
-        colors: [Color(red: 1.0, green: 0.88, blue: 0.54), Color(red: 0.92, green: 0.65, blue: 0.16)],
+        colors: [Color(red: 0.90, green: 0.91, blue: 0.93), Color(red: 0.72, green: 0.74, blue: 0.77)],
         startPoint: .top,
         endPoint: .bottom
     )
 }
 
-// MARK: - Animação da Tela Inicial (Loja -> Bike & Moto -> Cliente) no padrão do Site
+// MARK: - Animação da Tela Inicial (Loja -> Bike & Moto -> Cliente) estritamente P&B
 struct WelcomeDeliveryRouteAnimation: View {
     @State private var travel: CGFloat = 0
 
@@ -357,82 +357,86 @@ struct WelcomeDeliveryRouteAnimation: View {
             let motoX = leftX + span * motoProgress
 
             ZStack {
-                // Disco de base suave (sem fundo preto)
-                RoundedRectangle(cornerRadius: 22)
-                    .fill(Color(red: 0.96, green: 0.96, blue: 0.97))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22)
-                            .stroke(ELColors.line, lineWidth: 1)
-                    )
+                // Prédios sutis ao fundo (igual ao print P&B)
+                HStack(alignment: .bottom, spacing: 10) {
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.05)).frame(width: 26, height: 48)
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.06)).frame(width: 34, height: 64)
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.04)).frame(width: 22, height: 38)
+                    Spacer()
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.04)).frame(width: 28, height: 50)
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.06)).frame(width: 36, height: 70)
+                    RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.05)).frame(width: 24, height: 42)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxHeight: .infinity, alignment: .bottom)
 
                 // Linha tracejada da rota
                 Path { p in
-                    p.move(to: CGPoint(x: leftX + 22, y: 74))
-                    p.addCurve(
-                        to: CGPoint(x: rightX - 22, y: 74),
-                        control1: CGPoint(x: leftX + span * 0.35, y: 42),
-                        control2: CGPoint(x: leftX + span * 0.65, y: 104)
+                    p.move(to: CGPoint(x: leftX + 18, y: 74))
+                    p.addQuadCurve(
+                        to: CGPoint(x: rightX - 18, y: 74),
+                        control: CGPoint(x: (leftX + rightX) / 2, y: 24)
                     )
                 }
                 .stroke(
-                    Color(red: 0.80, green: 0.82, blue: 0.85),
-                    style: StrokeStyle(lineWidth: 3, lineCap: .round, dash: [6, 6])
+                    Color.black.opacity(0.35),
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 5])
                 )
 
                 // Loja (origem)
                 VStack(spacing: 4) {
-                    ZStack {
-                        Circle()
-                            .fill(Color(red: 0.11, green: 0.12, blue: 0.12))
-                            .frame(width: 54, height: 54)
-                            .shadow(color: .black.opacity(0.14), radius: 6, y: 3)
-                        Image(systemName: "storefront.fill")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(ELSiteGradients.coral)
-                    }
+                    Image(systemName: "storefront")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(.black)
+                        .frame(width: 44, height: 44)
+                        .background(Color.white)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(Color.black.opacity(0.12), lineWidth: 1))
                     Text("Loja")
                         .font(.el(11, weight: .semibold))
-                        .foregroundColor(ELColors.muted)
+                        .foregroundColor(.black)
                 }
-                .position(x: leftX, y: 76)
+                .position(x: leftX, y: 82)
 
-                // Cliente / Pin 3D (destino)
+                // Cliente (destino)
                 VStack(spacing: 4) {
-                    PinRouteDiscArt(size: 56)
+                    Image(systemName: "person")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundColor(.black)
+                        .frame(width: 44, height: 44)
+                        .background(Color.white)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(Color.black.opacity(0.12), lineWidth: 1))
                     Text("Cliente")
                         .font(.el(11, weight: .semibold))
-                        .foregroundColor(ELColors.muted)
+                        .foregroundColor(.black)
                 }
-                .position(x: rightX, y: 76)
+                .position(x: rightX, y: 82)
 
-                // Bicicleta animada na rota
-                ZStack {
-                    Circle()
-                        .fill(ELSiteGradients.emerald)
-                        .frame(width: 34, height: 34)
-                        .shadow(color: Color(red: 0.12, green: 0.62, blue: 0.40).opacity(0.32), radius: 5, y: 2)
-                    Image(systemName: "bicycle")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .position(x: bikeX, y: 58)
+                // Bicicleta animada na rota (P&B)
+                Image(systemName: "bicycle")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundColor(.black)
+                    .padding(6)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
+                    .position(x: bikeX, y: 50)
 
-                // Moto animada na rota
-                ZStack {
-                    Circle()
-                        .fill(ELSiteGradients.coral)
-                        .frame(width: 34, height: 34)
-                        .shadow(color: Color(red: 0.85, green: 0.31, blue: 0.18).opacity(0.32), radius: 5, y: 2)
-                    Image(systemName: "figure.outdoor.cycle")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .position(x: motoX, y: 88)
+                // Moto animada na rota (P&B)
+                Image(systemName: "motorcycle")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(.black)
+                    .padding(6)
+                    .background(Color.white)
+                    .clipShape(Circle())
+                    .shadow(color: .black.opacity(0.10), radius: 3, y: 1)
+                    .position(x: motoX, y: 60)
             }
         }
-        .frame(height: 142)
+        .frame(height: 136)
         .onAppear {
-            withAnimation(.linear(duration: 4.2).repeatForever(autoreverses: false)) {
+            withAnimation(.linear(duration: 4.4).repeatForever(autoreverses: false)) {
                 travel = 1.0
             }
         }
@@ -532,9 +536,9 @@ struct SitePartnerAvatarView: View {
                 .frame(width: size * 0.46, height: size * 0.28)
                 .overlay(
                     HStack(spacing: 5) {
-                        Capsule().fill(Color(red: 0.78, green: 0.55, blue: 0.11)).frame(width: 2.5, height: 10)
-                        Capsule().fill(Color(red: 0.78, green: 0.55, blue: 0.11)).frame(width: 2.5, height: 12)
-                        Capsule().fill(Color(red: 0.78, green: 0.55, blue: 0.11)).frame(width: 2.5, height: 10)
+                        Capsule().fill(Color(red: 0.35, green: 0.37, blue: 0.40)).frame(width: 2.5, height: 10)
+                        Capsule().fill(Color(red: 0.35, green: 0.37, blue: 0.40)).frame(width: 2.5, height: 12)
+                        Capsule().fill(Color(red: 0.35, green: 0.37, blue: 0.40)).frame(width: 2.5, height: 10)
                     }
                 )
         case 6: // Farmácia Vida (Cruz verde)

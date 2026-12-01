@@ -633,10 +633,16 @@ struct QuoteMapScreen: View {
         let remainingKmText = String(format: "%.1f km", remainingKm).replacingOccurrences(of: ".", with: ",")
         let statusTitle: String = {
             switch store.trackingStage {
-            case .driverAssigned: return "Entregador indo retirar"
-            case .onTheWay: return "A caminho do destino"
+            case .driverAssigned: return "Indo até o responsável da loja"
+            case .onTheWay: return "Indo até o cliente (\(store.recipientName))"
             case .delivered: return "Entrega concluída!"
             default: return "Acompanhando entrega"
+            }
+        }()
+        let statusSubtitle: String = {
+            switch store.trackingStage {
+            case .driverAssigned: return "Retirando o pedido no local · \(store.selectedTier.formattedKm)"
+            default: return "Previsão: \(store.selectedTier.arrivalClock) · Restam \(remainingKmText)"
             }
         }()
 
@@ -649,9 +655,9 @@ struct QuoteMapScreen: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(statusTitle)
-                        .font(.el(19, weight: .bold))
+                        .font(.el(18, weight: .bold))
                         .foregroundColor(ELColors.ink)
-                    Text("Previsão: \(store.selectedTier.arrivalClock) · Restam \(remainingKmText)")
+                    Text(statusSubtitle)
                         .font(.el(13, weight: .medium))
                         .foregroundColor(ELColors.muted)
                 }

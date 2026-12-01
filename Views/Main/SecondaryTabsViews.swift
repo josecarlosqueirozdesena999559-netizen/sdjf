@@ -210,10 +210,6 @@ struct AccountProfileView: View {
                         store.showInboxSheet = true
                     }
                     Divider().background(ELColors.lineSoft)
-                    accountRow(icon: "location.slash", title: "Testar tela: Nenhuma entrega disponível") {
-                        store.selectDestinationAndOpenQuote(store.quickDestinations[3])
-                    }
-                    Divider().background(ELColors.lineSoft)
                     accountRow(icon: "arrow.left.square", title: "Sair / Reabrir telas de entrada") {
                         store.resetToLogin()
                     }
