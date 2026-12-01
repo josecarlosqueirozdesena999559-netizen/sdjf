@@ -7,7 +7,6 @@ import CoreLocation
 final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var flowStep: AppFlowStep = .loginEmail
     @Published var selectedTab: MainTab = .home
-    @Published var homeTopMode: HomeTopMode = .merchants
 
     // Autenticação apenas por e-mail + senha
     @Published var emailText: String = ""
@@ -28,8 +27,9 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var showCommunityModal: Bool = false
     @Published var showInboxSheet: Bool = false
 
-    // Localização atual (nome da rua e número limpos) e Destino
-    @Published var currentStreetName: String = "Av. Jose Milton De Morais, 329"
+    // Localização atual (rua + número reais, nunca rodovia tipo CE-138)
+    @Published var currentStreetName: String = "Localizando rua atual..."
+    @Published var needsLocationPermission: Bool = false
     @Published var originCoordinate: CLLocationCoordinate2D = CLLocationCoordinate2D(latitude: -3.7915, longitude: -38.4860)
     @Published var destinationQuery: String = ""
     @Published var selectedDestination: AddressSuggestion? = nil
@@ -194,11 +194,53 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     override init() {
         super.init()
         locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyBest
+        checkLocationStatus()
+    }
+
+    func checkLocationStatus() {
+        let status = locationManager.authorizationStatus
+        switch status {
+        case .notDetermined:
+            needsLocationPermission = true
+            locationManager.requestWhenInUseAuthorization()
+        case .denied, .restricted:
+            needsLocationPermission = true
+            if currentStreetName == "Localizando rua atual..." {
+                currentStreetName = "Ativar localização"
+            }
+        case .authorizedWhenInUse, .authorizedAlways:
+            needsLocationPermission = false
+            locationManager.requestLocation()
+        @unknown default:
+            needsLocationPermission = true
+        }
     }
 
     func requestCurrentLocation() {
-        locationManager.requestWhenInUseAuthorization()
-        locationManager.requestLocation()
+        let status = locationManager.authorizationStatus
+        if status == .notDetermined {
+            locationManager.requestWhenInUseAuthorization()
+        } else if status == .authorizedWhenInUse || status == .authorizedAlways {
+            needsLocationPermission = false
+            locationManager.requestLocation()
+        } else {
+            needsLocationPermission = true
+            showToast("Ative a localização nos Ajustes do iPhone.")
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            if status == .authorizedWhenInUse || status == .authorizedAlways {
+                self.needsLocationPermission = false
+                self.locationManager.requestLocation()
+            } else if status == .denied || status == .restricted {
+                self.needsLocationPermission = true
+                self.currentStreetName = "Ativar localização"
+            }
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -209,30 +251,44 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
         }
     }
 
+    private func isHighwayOnly(_ text: String) -> Bool {
+        let upper = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if upper.isEmpty { return true }
+        return upper.hasPrefix("CE-") || upper.hasPrefix("CE ") || upper.hasPrefix("BR-") || upper.hasPrefix("BR ")
+    }
+
     func reverseGeocodeWithMapbox(lat: Double, lng: Double) async {
-        guard !mapboxToken.isEmpty else {
-            // Fallback limpo via CLGeocoder se token Mapbox ainda não foi carregado do backend
-            if let place = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lng)).first {
-                let clean = [place.thoroughfare, place.subThoroughfare].compactMap { $0 }.joined(separator: ", ")
-                if !clean.isEmpty { self.currentStreetName = clean }
-            }
-            return
-        }
-        let urlStr = "https://api.mapbox.com/geocoding/v5/mapbox.places/\(lng),\(lat).json?types=address&language=pt&limit=1&access_token=\(mapboxToken)"
-        guard let url = URL(string: urlStr) else { return }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let features = json["features"] as? [[String: Any]],
-               let first = features.first {
-                let street = first["text"] as? String ?? ""
-                let num = first["address"] as? String ?? ""
-                let clean = (!street.isEmpty && !num.isEmpty) ? "\(street), \(num)" : street
-                if !clean.isEmpty {
-                    self.currentStreetName = clean
+        // 1. Tenta Mapbox Geocoding se token configurado
+        if !mapboxToken.isEmpty {
+            let urlStr = "https://api.mapbox.com/geocoding/v5/mapbox.places/\(lng),\(lat).json?types=address,neighborhood,place&language=pt&limit=3&access_token=\(mapboxToken)"
+            if let url = URL(string: urlStr),
+               let (data, _) = try? await URLSession.shared.data(from: url),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let features = json["features"] as? [[String: Any]] {
+                for feat in features {
+                    let street = feat["text"] as? String ?? ""
+                    let num = feat["address"] as? String ?? ""
+                    if !isHighwayOnly(street) {
+                        self.currentStreetName = !num.isEmpty ? "\(street), \(num)" : street
+                        return
+                    }
                 }
             }
-        } catch {}
+        }
+
+        // 2. CLGeocoder real filtrando rodovia (CE-138 / BR-...)
+        if let place = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lng)).first {
+            let street = place.thoroughfare ?? ""
+            let num = place.subThoroughfare ?? ""
+            let neighborhood = place.subLocality ?? place.locality ?? ""
+            if !street.isEmpty && !isHighwayOnly(street) {
+                self.currentStreetName = !num.isEmpty ? "\(street), \(num)" : street
+            } else if !neighborhood.isEmpty && !isHighwayOnly(neighborhood) {
+                self.currentStreetName = neighborhood
+            } else if let city = place.locality, !city.isEmpty {
+                self.currentStreetName = city
+            }
+        }
     }
 
     func fetchMapboxDirections(origin: CLLocationCoordinate2D, dest: CLLocationCoordinate2D) async {

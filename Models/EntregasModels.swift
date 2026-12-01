@@ -18,25 +18,15 @@ enum AppFlowStep: Equatable {
     case main
 }
 
-enum HomeTopMode: String, CaseIterable {
-    case merchants = "Lojistas"
-    case drivers = "Motoristas"
-
-    var icon: String {
-        switch self {
-        case .merchants: return "storefront"
-        case .drivers: return "bicycle"
-        }
-    }
-}
-
 enum AccountRole: String, CaseIterable {
     case user = "Usuário"
+    case merchant = "Lojista"
     case driver = "Entregador"
 
     var icon: String {
         switch self {
         case .user: return "person"
+        case .merchant: return "storefront"
         case .driver: return "bicycle"
         }
     }

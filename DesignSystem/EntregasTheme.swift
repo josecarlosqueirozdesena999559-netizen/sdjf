@@ -212,37 +212,24 @@ struct DeliveryRouteHeroIllustration: View {
                     courierBadge(icon: "bicycle", progress: bikeT)
                         .position(bikePt)
 
-                    // Origem: Loja
+                    // Origem: Loja (ícone padrão limpo sem fundo preto)
                     VStack(spacing: 4) {
-                        ZStack {
-                            Circle()
-                                .fill(ELColors.surface)
-                                .frame(width: 44, height: 44)
-                                .overlay(Circle().stroke(ELColors.graphite950, lineWidth: 1.6))
-                                .shadow(color: ELColors.graphite950.opacity(0.08), radius: 5, y: 2)
-
-                            Image(systemName: "storefront")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(ELColors.ink)
-                        }
+                        Image(systemName: "storefront")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
+                            .frame(width: 40, height: 40)
                         Text("Loja")
                             .font(.el(11, weight: .semibold))
                             .foregroundColor(ELColors.ink)
                     }
                     .position(x: p0.x, y: p0.y + 8)
 
-                    // Destino: Cliente
+                    // Destino: Cliente (ícone padrão limpo sem fundo preto)
                     VStack(spacing: 4) {
-                        ZStack {
-                            Circle()
-                                .fill(ELColors.graphite950)
-                                .frame(width: 44, height: 44)
-                                .shadow(color: ELColors.graphite950.opacity(0.14), radius: 6, y: 2)
-
-                            Image(systemName: "person.fill")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(.white)
-                        }
+                        Image(systemName: "person")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
+                            .frame(width: 40, height: 40)
                         Text("Cliente")
                             .font(.el(11, weight: .semibold))
                             .foregroundColor(ELColors.ink)
@@ -257,18 +244,15 @@ struct DeliveryRouteHeroIllustration: View {
         let edgeFade = min(1.0, min(progress * 6.0, (1.0 - progress) * 6.0))
         return HStack(spacing: 3) {
             VStack(alignment: .trailing, spacing: 2.5) {
-                Capsule().fill(ELColors.graphite900).frame(width: 10, height: 2)
+                Capsule().fill(ELColors.ink).frame(width: 10, height: 2)
                 Capsule().fill(ELColors.mutedLight).frame(width: 6, height: 2)
             }
-            ZStack {
-                Circle()
-                    .fill(ELColors.graphite950)
-                    .frame(width: 38, height: 38)
-                    .shadow(color: ELColors.graphite950.opacity(0.18), radius: 6, y: 3)
-                Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-            }
+            Image(systemName: icon)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundColor(ELColors.ink)
+                .padding(4)
+                .background(ELColors.surface.opacity(0.9))
+                .clipShape(Circle())
         }
         .opacity(max(0.0, edgeFade))
         .scaleEffect(0.92 + 0.08 * edgeFade)

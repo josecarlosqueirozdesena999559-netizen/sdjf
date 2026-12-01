@@ -170,9 +170,29 @@ struct AccountProfileView: View {
                 }
 
                 VStack(spacing: 0) {
-                    accountRow(icon: "arrow.triangle.2.circlepath", title: "Alternar modo (\(store.accountRole == .user ? "Ir para Entregador" : "Ir para Usuário"))") {
-                        store.accountRole = (store.accountRole == .user) ? .driver : .user
-                        store.selectedTab = .home
+                    Menu {
+                        ForEach(AccountRole.allCases, id: \.rawValue) { role in
+                            Button(role.rawValue) {
+                                store.accountRole = role
+                                store.selectedTab = .home
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 17))
+                                .foregroundColor(ELColors.ink)
+                                .frame(width: 24)
+                            Text("Modo atual: \(store.accountRole.rawValue)")
+                                .font(.el(14.5, weight: .medium))
+                                .foregroundColor(ELColors.ink)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(ELColors.mutedLight)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 15)
                     }
                     Divider().background(ELColors.lineSoft)
                     accountRow(icon: "shield.checkmark", title: "Código da Comunidade EntregaLeve") {

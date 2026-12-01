@@ -262,7 +262,7 @@ struct RegisterRoleStepView: View {
                 .font(.el(28, weight: .bold))
                 .foregroundColor(ELColors.ink)
 
-            Text("Escolha entre Usuário ou Entregador.")
+            Text("Escolha entre Usuário, Lojista ou Entregador.")
                 .font(.el(15, weight: .regular))
                 .foregroundColor(ELColors.muted)
                 .padding(.top, 6)
@@ -273,21 +273,23 @@ struct RegisterRoleStepView: View {
                 .foregroundColor(ELColors.ink)
                 .padding(.bottom, 8)
 
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 ForEach(AccountRole.allCases, id: \.rawValue) { role in
                     let active = store.accountRole == role
                     Button {
                         store.accountRole = role
                     } label: {
-                        HStack(spacing: 8) {
+                        VStack(spacing: 6) {
                             Image(systemName: role.icon)
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.system(size: 17, weight: .semibold))
                             Text(role.rawValue)
-                                .font(.el(15, weight: .semibold))
+                                .font(.el(13.5, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         .foregroundColor(active ? .white : ELColors.ink)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 54)
+                        .frame(height: 64)
                         .background(active ? ELColors.graphite900 : ELColors.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(

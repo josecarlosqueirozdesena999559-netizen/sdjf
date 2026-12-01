@@ -4,9 +4,12 @@ struct HomeDeliveryView: View {
     @EnvironmentObject var store: EntregasStore
 
     var body: some View {
-        if store.accountRole == .driver {
+        switch store.accountRole {
+        case .driver:
             DriverHomeView()
-        } else {
+        case .merchant:
+            MerchantHomeView()
+        case .user:
             userHomeBody
         }
     }
@@ -14,11 +17,10 @@ struct HomeDeliveryView: View {
     private var userHomeBody: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                // Topo fiel ao modelo: Localização atual (nome da rua + ícone) | Caixa de entrada
+                // Topo: Localização real (nome da rua + ícone limpo) | Caixa de entrada
                 HStack(spacing: 10) {
                     Button {
                         store.requestCurrentLocation()
-                        store.showPlanDeliverySheet = true
                     } label: {
                         HStack(spacing: 8) {
                             CleanLocationPinIcon(size: 16, inverted: true)
@@ -26,9 +28,6 @@ struct HomeDeliveryView: View {
                                 .font(.el(13.5, weight: .semibold))
                                 .foregroundColor(ELColors.ink)
                                 .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(ELColors.muted)
                         }
                     }
 
@@ -51,179 +50,121 @@ struct HomeDeliveryView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
 
-                // Abas superiores fiéis ao modelo: Lojistas | Motoristas
-                HStack(spacing: 32) {
-                    Spacer()
-                    ForEach(HomeTopMode.allCases, id: \.rawValue) { mode in
-                        let active = store.homeTopMode == mode
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                store.homeTopMode = mode
-                            }
-                        } label: {
-                            VStack(spacing: 8) {
-                                HStack(spacing: 7) {
-                                    Image(systemName: mode.icon)
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundColor(active ? ELColors.ink : ELColors.muted)
-                                    Text(mode.rawValue)
-                                        .font(.el(16, weight: active ? .bold : .medium))
-                                        .foregroundColor(active ? ELColors.ink : ELColors.muted)
-                                }
-                                Rectangle()
-                                    .fill(active ? ELColors.ink : Color.clear)
-                                    .frame(height: 2.5)
-                            }
-                        }
-                    }
-                    Spacer()
-                }
-                .padding(.top, 16)
-                .overlay(alignment: .bottom) {
-                    Divider().background(ELColors.lineSoft)
-                }
-
-                // Barra principal estilo modelo: "Enviar para aonde?" + "Mais tarde"
-                HStack(spacing: 10) {
+                // Solicitação de localização caso ainda não autorizada
+                if store.needsLocationPermission {
                     Button {
-                        store.showPlanDeliverySheet = true
+                        store.requestCurrentLocation()
                     } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(ELColors.ink)
-                            Text("Enviar para aonde?")
-                                .font(.el(16.5, weight: .semibold))
-                                .foregroundColor(ELColors.muted)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+                        HStack(spacing: 8) {
+                            Image(systemName: "location.circle.fill")
+                                .font(.system(size: 16))
+                            Text("Permitir localização para puxar seu endereço real")
+                                .font(.el(12.5, weight: .semibold))
                             Spacer()
-                        }
-                    }
-
-                    Button {
-                        store.showPlanDeliverySheet = true
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "calendar")
-                                .font(.system(size: 13.5, weight: .medium))
-                            Text("Mais tarde")
-                                .font(.el(13, weight: .semibold))
+                            Text("Ativar")
+                                .font(.el(12, weight: .bold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(ELColors.graphite950)
+                                .foregroundColor(.white)
+                                .clipShape(Capsule())
                         }
                         .foregroundColor(ELColors.ink)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(ELColors.surface)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(ELColors.line, lineWidth: 1))
-                    }
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 54)
-                .background(ELColors.surfaceSoft)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(ELColors.line, lineWidth: 1))
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-
-                if store.homeTopMode == .merchants {
-                    // Seção "Para você >": Lojas Parceiras redondas com imagens dentro e rolagem horizontal
-                    HStack(spacing: 6) {
-                        Text("Para você")
-                            .font(.el(19, weight: .bold))
-                            .foregroundColor(ELColors.ink)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundColor(ELColors.ink)
-                            .frame(width: 22, height: 22)
-                            .background(ELColors.surfaceSoft)
-                            .clipShape(Circle())
-                        Spacer()
+                        .padding(10)
+                        .background(ELColors.surfaceSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ELColors.line, lineWidth: 1))
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 22)
+                    .padding(.top, 12)
+                }
 
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
-                            ForEach(Array(store.partnerStores.enumerated()), id: \.element.id) { idx, partner in
-                                Button {
-                                    store.selectPartnerStoreAndOrder(partner)
-                                } label: {
-                                    VStack(spacing: 8) {
-                                        ZStack(alignment: .top) {
-                                            Circle()
-                                                .fill(ELColors.surfaceSoft)
+                // Barra principal limpa: "Enviar para aonde?" (sem "Mais tarde" e sem abas Lojistas/Motoristas)
+                Button {
+                    store.showPlanDeliverySheet = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
+                        Text("Enviar para aonde?")
+                            .font(.el(16.5, weight: .semibold))
+                            .foregroundColor(ELColors.muted)
+                            .lineLimit(1)
+                        Spacer()
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(ELColors.ink)
+                    }
+                    .padding(.horizontal, 18)
+                    .frame(height: 54)
+                    .background(ELColors.surfaceSoft)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(ELColors.line, lineWidth: 1))
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+
+                // Seção "Para você": Lojas parceiras e pessoas que usam o app (vitrine — clicar não abre nada)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Para você · Parceiros no app")
+                        .font(.el(19, weight: .bold))
+                        .foregroundColor(ELColors.ink)
+                    Text("Lojas e pessoas que também usam o Entrega Leve para entregas")
+                        .font(.el(12.5, weight: .regular))
+                        .foregroundColor(ELColors.muted)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 22)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(Array(store.partnerStores.enumerated()), id: \.element.id) { idx, partner in
+                            VStack(spacing: 8) {
+                                ZStack(alignment: .top) {
+                                    Circle()
+                                        .fill(ELColors.surfaceSoft)
+                                        .frame(width: 74, height: 74)
+                                        .overlay(
+                                            Image(idx % 2 == 0 ? "BannerParcel" : "BannerHandoff")
+                                                .resizable()
+                                                .scaledToFill()
                                                 .frame(width: 74, height: 74)
-                                                .overlay(
-                                                    Image(idx % 2 == 0 ? "BannerParcel" : "BannerHandoff")
-                                                        .resizable()
-                                                        .scaledToFill()
-                                                        .frame(width: 74, height: 74)
-                                                        .clipShape(Circle())
-                                                        .opacity(0.22)
-                                                )
-                                                .overlay(
-                                                    Image(systemName: partner.icon)
-                                                        .font(.system(size: 24, weight: .medium))
-                                                        .foregroundColor(ELColors.ink)
-                                                )
-                                                .overlay(Circle().stroke(ELColors.line, lineWidth: 1))
+                                                .clipShape(Circle())
+                                                .opacity(0.22)
+                                        )
+                                        .overlay(
+                                            Image(systemName: partner.icon)
+                                                .font(.system(size: 24, weight: .medium))
+                                                .foregroundColor(ELColors.ink)
+                                        )
+                                        .overlay(Circle().stroke(ELColors.line, lineWidth: 1))
 
-                                            if idx == 0 {
-                                                Text("Novo")
-                                                    .font(.el(10, weight: .bold))
-                                                    .foregroundColor(.white)
-                                                    .padding(.horizontal, 8)
-                                                    .padding(.vertical, 2.5)
-                                                    .background(ELColors.graphite950)
-                                                    .clipShape(Capsule())
-                                                    .offset(y: -7)
-                                            }
-                                        }
-
-                                        Text(partner.name)
-                                            .font(.el(12.5, weight: .medium))
-                                            .foregroundColor(ELColors.ink)
-                                            .lineLimit(1)
-                                            .frame(width: 78)
+                                    if idx == 0 {
+                                        Text("Parceiro")
+                                            .font(.el(9.5, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2.5)
+                                            .background(ELColors.graphite950)
+                                            .clipShape(Capsule())
+                                            .offset(y: -7)
                                     }
                                 }
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.top, 12)
-                    }
-                } else {
-                    // Aba Motoristas: escolha rápida Bike ou Moto
-                    HStack(spacing: 12) {
-                        ForEach(TransportType.allCases, id: \.rawValue) { transport in
-                            let active = store.selectedTransportChoice == transport
-                            Button {
-                                store.selectedTransportChoice = transport
-                                store.showPlanDeliverySheet = true
-                            } label: {
-                                VStack(spacing: 8) {
-                                    Circle()
-                                        .fill(active ? ELColors.graphite950 : ELColors.surfaceSoft)
-                                        .frame(width: 68, height: 68)
-                                        .overlay(
-                                            Image(systemName: transport.icon)
-                                                .font(.system(size: 26, weight: .medium))
-                                                .foregroundColor(active ? .white : ELColors.ink)
-                                        )
-                                    Text("Chamar \(transport.rawValue)")
-                                        .font(.el(13, weight: .semibold))
-                                        .foregroundColor(ELColors.ink)
-                                }
-                                .frame(maxWidth: .infinity)
+
+                                Text(partner.name)
+                                    .font(.el(12.5, weight: .medium))
+                                    .foregroundColor(ELColors.ink)
+                                    .lineLimit(1)
+                                    .frame(width: 78)
                             }
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 22)
+                    .padding(.top, 14)
                 }
 
-                // Banners com rolagem horizontal (usando imagens reais do SISTE-Claro)
+                // Banners com rolagem horizontal (usando imagens do site)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
                         bannerCard(
@@ -297,6 +238,111 @@ struct HomeDeliveryView: View {
                     .stroke(dark ? Color.clear : ELColors.line, lineWidth: 1)
             )
         }
+    }
+}
+
+// MARK: - Tela do Lojista (Despachar entregas para clientes)
+struct MerchantHomeView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 12) {
+                    Image(systemName: "storefront")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 42, height: 42)
+                        .background(ELColors.graphite950)
+                        .clipShape(Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Modo Lojista")
+                            .font(.el(18, weight: .bold))
+                            .foregroundColor(ELColors.ink)
+                        Text(store.currentStreetName)
+                            .font(.el(12.5, weight: .regular))
+                            .foregroundColor(ELColors.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                }
+                .padding(.top, 14)
+
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Envios hoje")
+                            .font(.el(12, weight: .medium))
+                            .foregroundColor(ELColors.mutedLight)
+                        Text("\(store.orders.count)")
+                            .font(.el(24, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text("Parceiros ativos")
+                            .font(.el(12, weight: .medium))
+                            .foregroundColor(ELColors.mutedLight)
+                        Text("\(store.partnerStores.count)")
+                            .font(.el(24, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                }
+                .padding(18)
+                .background(ELColors.graphite950)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                Button {
+                    store.showPlanDeliverySheet = true
+                } label: {
+                    HStack {
+                        Image(systemName: "bicycle")
+                            .font(.system(size: 18, weight: .semibold))
+                        Text("Enviar pedido para cliente")
+                            .font(.el(16, weight: .bold))
+                        Spacer()
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 20)
+                    .frame(height: 54)
+                    .background(ELColors.graphite950)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                Text("Últimos envios da loja")
+                    .font(.el(16, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+
+                ForEach(store.orders) { order in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(order.destinationTitle)
+                                .font(.el(14.5, weight: .semibold))
+                                .foregroundColor(ELColors.ink)
+                            Text("\(order.tierName) · \(order.statusText)")
+                                .font(.el(12.5, weight: .regular))
+                                .foregroundColor(ELColors.muted)
+                        }
+                        Spacer()
+                        Text(order.priceText)
+                            .font(.el(15, weight: .bold))
+                            .foregroundColor(ELColors.ink)
+                    }
+                    .padding(14)
+                    .background(ELColors.canvas)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(ELColors.line, lineWidth: 1))
+                }
+
+                Spacer().frame(height: 96)
+            }
+            .padding(.horizontal, 20)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+        .background(ELColors.surface)
     }
 }
 
