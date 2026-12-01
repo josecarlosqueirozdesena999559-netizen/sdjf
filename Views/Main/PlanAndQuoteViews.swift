@@ -142,67 +142,23 @@ struct QuoteMapScreen: View {
         center: CLLocationCoordinate2D(latitude: -3.7840, longitude: -38.4835),
         span: MKCoordinateSpan(latitudeDelta: 0.032, longitudeDelta: 0.032)
     )
-    @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var searchPulse = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            // Mapa com zoom controlável
-            Map(position: $cameraPosition) {
-                Marker("Coleta", coordinate: store.originCoordinate)
-                    .tint(ELColors.graphite900)
-
-                if let dest = store.selectedDestination {
-                    Marker(dest.title, coordinate: dest.coordinate)
-                        .tint(ELColors.graphite950)
-
-                    if !store.routeUnavailable {
-                        MapPolyline(coordinates: [
-                            store.originCoordinate,
-                            CLLocationCoordinate2D(
-                                latitude: (store.originCoordinate.latitude + dest.coordinate.latitude) / 2 + 0.002,
-                                longitude: (store.originCoordinate.longitude + dest.coordinate.longitude) / 2 - 0.003
-                            ),
-                            dest.coordinate
-                        ])
-                        .stroke(ELColors.graphite950, lineWidth: 4.5)
-                    }
-                }
-
-                // Ícones de motos e bicicletas disponíveis no mapa (grade H3)
-                if store.trackingStage == .recipientInfo || store.trackingStage == .quote || store.trackingStage == .searchingDriver {
-                    ForEach(store.nearbyDrivers.filter(\.isAvailable)) { driver in
-                        Annotation(driver.transport.rawValue, coordinate: driver.coordinate) {
-                            ZStack {
-                                Circle()
-                                    .fill(ELColors.surface)
-                                    .frame(width: 34, height: 34)
-                                    .overlay(Circle().stroke(ELColors.graphite950, lineWidth: 1.5))
-                                    .shadow(color: ELColors.graphite950.opacity(0.16), radius: 5, y: 2)
-                                Image(systemName: driver.transport.icon)
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(ELColors.graphite950)
-                            }
-                        }
-                    }
-                }
-
-                // Pino do entregador se movendo em tempo real durante o rastreio
-                if store.trackingStage == .driverAssigned || store.trackingStage == .onTheWay || store.trackingStage == .delivered {
-                    Annotation(store.assignedDriverName, coordinate: store.currentDriverCoordinate) {
-                        ZStack {
-                            Circle()
-                                .fill(ELColors.graphite950)
-                                .frame(width: 38, height: 38)
-                                .shadow(color: ELColors.graphite950.opacity(0.25), radius: 6, y: 2)
-                            Image(systemName: store.selectedTransportChoice.icon)
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(.white)
-                        }
-                    }
-                }
-            }
-            .mapStyle(.standard(elevation: .flat, emphasis: .muted))
+            // Mapa Mapbox (tiles light-v11 + rota Mapbox + pins Bike/Moto)
+            MapboxRouteMapView(
+                mapboxToken: store.mapboxToken,
+                origin: store.originCoordinate,
+                destination: store.selectedDestination?.coordinate,
+                routeCoordinates: store.routeCoordinates,
+                routeUnavailable: store.routeUnavailable,
+                nearbyDrivers: store.nearbyDrivers,
+                showNearbyDrivers: store.trackingStage == .recipientInfo || store.trackingStage == .quote || store.trackingStage == .searchingDriver,
+                activeDriverCoordinate: (store.trackingStage == .driverAssigned || store.trackingStage == .onTheWay) ? store.currentDriverCoordinate : nil,
+                activeDriverTransport: store.selectedTransportChoice,
+                region: $currentRegion
+            )
             .ignoresSafeArea()
 
             // Topbar flutuante + controles de Zoom estilo Uber (+ / - / centralizar)
@@ -322,14 +278,10 @@ struct QuoteMapScreen: View {
         .onChange(of: store.trackingStage) { _, newStage in
             if newStage == .searchingDriver {
                 // Zoom suave automático no mapa enquanto procura entregador (estilo Uber)
-                withAnimation(.easeInOut(duration: 0.9)) {
-                    cameraPosition = .region(
-                        MKCoordinateRegion(
-                            center: store.originCoordinate,
-                            span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)
-                        )
-                    )
-                }
+                currentRegion = MKCoordinateRegion(
+                    center: store.originCoordinate,
+                    span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)
+                )
             }
         }
         .onChange(of: store.driverProgress) { _, _ in
@@ -339,9 +291,6 @@ struct QuoteMapScreen: View {
                     center: CLLocationCoordinate2D(latitude: center.latitude - 0.004, longitude: center.longitude),
                     span: MKCoordinateSpan(latitudeDelta: 0.018, longitudeDelta: 0.018)
                 )
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    cameraPosition = .region(currentRegion)
-                }
             }
         }
     }
@@ -350,9 +299,6 @@ struct QuoteMapScreen: View {
         let newLat = min(0.25, max(0.004, currentRegion.span.latitudeDelta * factor))
         let newLon = min(0.25, max(0.004, currentRegion.span.longitudeDelta * factor))
         currentRegion.span = MKCoordinateSpan(latitudeDelta: newLat, longitudeDelta: newLon)
-        withAnimation(.easeInOut(duration: 0.25)) {
-            cameraPosition = .region(currentRegion)
-        }
     }
 
     private func resetCamera() {
@@ -363,9 +309,6 @@ struct QuoteMapScreen: View {
             center: CLLocationCoordinate2D(latitude: midLat, longitude: midLon),
             span: MKCoordinateSpan(latitudeDelta: 0.036, longitudeDelta: 0.036)
         )
-        withAnimation(.easeInOut(duration: 0.3)) {
-            cameraPosition = .region(currentRegion)
-        }
     }
 
     // Estágio 0 (antes de Bike/Moto): Preencher Nome do Cliente + Código gerado pelo sistema
@@ -491,16 +434,6 @@ struct QuoteMapScreen: View {
                 Spacer()
             }
             .foregroundColor(ELColors.ink)
-            .padding(.horizontal, 18)
-
-            HStack(spacing: 6) {
-                Image(systemName: "hexagon")
-                    .font(.system(size: 11, weight: .semibold))
-                Text("H3 \(store.currentH3Index.prefix(7)) · Gasolina R$ \(String(format: "%.2f", store.observedGasolinePrice).replacingOccurrences(of: ".", with: ","))/L")
-                    .font(.el(11.5, weight: .medium))
-                Spacer()
-            }
-            .foregroundColor(ELColors.muted)
             .padding(.horizontal, 18)
 
             Divider().background(ELColors.lineSoft)

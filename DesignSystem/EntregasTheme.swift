@@ -68,6 +68,25 @@ extension Font {
     }
 }
 
+// MARK: - Ícone de Localização limpo (estilo SISTE-Claro / Mapbox)
+struct CleanLocationPinIcon: View {
+    var size: CGFloat = 18
+    var inverted: Bool = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(inverted ? ELColors.graphite950 : ELColors.surfaceSoft)
+                .frame(width: size + 10, height: size + 10)
+                .overlay(Circle().stroke(inverted ? Color.clear : ELColors.line, lineWidth: 1))
+
+            Image(systemName: "location.fill")
+                .font(.system(size: size * 0.62, weight: .semibold))
+                .foregroundColor(inverted ? .white : ELColors.ink)
+        }
+    }
+}
+
 // MARK: - Logo Geométrico EntregaLeve (estilo grafite + minimalista)
 struct EntregaLeveLogoMark: View {
     var size: CGFloat = 34

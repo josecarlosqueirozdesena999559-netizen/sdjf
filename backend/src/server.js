@@ -162,6 +162,10 @@ app.get('/health', async (_req, res) => {
   }
 });
 
+app.get('/api/map/config', (_req, res) => {
+  res.json({ mapboxAccessToken: MAPBOX_TOKEN });
+});
+
 // Preço observado da gasolina
 app.get('/api/fuel', async (_req, res) => {
   const { rows } = await pool.query(`SELECT * FROM fuel_prices ORDER BY observed_at DESC LIMIT 1`);

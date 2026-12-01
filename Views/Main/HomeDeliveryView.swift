@@ -20,10 +20,8 @@ struct HomeDeliveryView: View {
                         store.requestCurrentLocation()
                         store.showPlanDeliverySheet = true
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(ELColors.ink)
+                        HStack(spacing: 8) {
+                            CleanLocationPinIcon(size: 16, inverted: true)
                             Text(store.currentStreetName)
                                 .font(.el(13.5, weight: .semibold))
                                 .foregroundColor(ELColors.ink)

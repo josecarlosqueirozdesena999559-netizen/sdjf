@@ -37,7 +37,13 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var selectedPayment: PaymentOption = .applePay
     @Published var routeUnavailable: Bool = false
 
-    // H3 Hexagonal, Gasolina observada e Motoristas disponíveis no mapa
+    // Mapbox + Localização atual + Rota real (token vem do backend / Info.plist, nunca hardcoded no Git)
+    @Published var mapboxToken: String = (Bundle.main.object(forInfoDictionaryKey: "MBXAccessToken") as? String) ?? ""
+    @Published var routeCoordinates: [CLLocationCoordinate2D] = []
+    @Published var mapboxBikeKm: Double? = nil
+    @Published var mapboxBikeMin: Int? = nil
+    @Published var mapboxMotoKm: Double? = nil
+    @Published var mapboxMotoMin: Int? = nil
     @Published var observedGasolinePrice: Double = 6.19
     @Published var currentH3Index: String = "8880102881fffff"
     @Published var nearbyDrivers: [NearbyDriverPin] = [
@@ -197,16 +203,83 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
-        CLGeocoder().reverseGeocodeLocation(loc) { placemarks, _ in
-            guard let place = placemarks?.first else { return }
-            let street = [place.thoroughfare, place.subThoroughfare].compactMap { $0 }.joined(separator: ", ")
-            Task { @MainActor in
-                self.originCoordinate = loc.coordinate
-                if !street.isEmpty {
-                    self.currentStreetName = street
+        Task { @MainActor in
+            self.originCoordinate = loc.coordinate
+            await self.reverseGeocodeWithMapbox(lat: loc.coordinate.latitude, lng: loc.coordinate.longitude)
+        }
+    }
+
+    func reverseGeocodeWithMapbox(lat: Double, lng: Double) async {
+        guard !mapboxToken.isEmpty else {
+            // Fallback limpo via CLGeocoder se token Mapbox ainda não foi carregado do backend
+            if let place = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lng)).first {
+                let clean = [place.thoroughfare, place.subThoroughfare].compactMap { $0 }.joined(separator: ", ")
+                if !clean.isEmpty { self.currentStreetName = clean }
+            }
+            return
+        }
+        let urlStr = "https://api.mapbox.com/geocoding/v5/mapbox.places/\(lng),\(lat).json?types=address&language=pt&limit=1&access_token=\(mapboxToken)"
+        guard let url = URL(string: urlStr) else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let features = json["features"] as? [[String: Any]],
+               let first = features.first {
+                let street = first["text"] as? String ?? ""
+                let num = first["address"] as? String ?? ""
+                let clean = (!street.isEmpty && !num.isEmpty) ? "\(street), \(num)" : street
+                if !clean.isEmpty {
+                    self.currentStreetName = clean
                 }
             }
+        } catch {}
+    }
+
+    func fetchMapboxDirections(origin: CLLocationCoordinate2D, dest: CLLocationCoordinate2D) async {
+        guard !mapboxToken.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.fetchProfile(profile: "cycling", origin: origin, dest: dest) }
+            group.addTask { await self.fetchProfile(profile: "driving", origin: origin, dest: dest) }
         }
+    }
+
+    private func fetchProfile(profile: String, origin: CLLocationCoordinate2D, dest: CLLocationCoordinate2D) async {
+        let urlStr = "https://api.mapbox.com/directions/v5/mapbox/\(profile)/\(origin.longitude),\(origin.latitude);\(dest.longitude),\(dest.latitude)?geometries=geojson&overview=full&access_token=\(mapboxToken)"
+        guard let url = URL(string: urlStr) else { return }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let routes = json["routes"] as? [[String: Any]],
+               let first = routes.first {
+                let distMeters = first["distance"] as? Double ?? 0
+                let durSecs = first["duration"] as? Double ?? 0
+                let km = max(0.5, (distMeters / 1000.0))
+                let mins = max(3, Int(ceil(durSecs / 60.0)))
+                var coords: [CLLocationCoordinate2D] = []
+                if let geom = first["geometry"] as? [String: Any],
+                   let rawCoords = geom["coordinates"] as? [[Double]] {
+                    coords = rawCoords.compactMap { pair in
+                        guard pair.count >= 2 else { return nil }
+                        return CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0])
+                    }
+                }
+                await MainActor.run {
+                    if profile == "cycling" {
+                        self.mapboxBikeKm = km
+                        self.mapboxBikeMin = mins
+                        if self.selectedTransportChoice == .bicycle && !coords.isEmpty {
+                            self.routeCoordinates = coords
+                        }
+                    } else {
+                        self.mapboxMotoKm = km
+                        self.mapboxMotoMin = mins
+                        if (self.selectedTransportChoice == .moto || self.routeCoordinates.isEmpty) && !coords.isEmpty {
+                            self.routeCoordinates = coords
+                        }
+                    }
+                }
+            }
+        } catch {}
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
@@ -215,11 +288,13 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
 
     var availableTiers: [DeliveryTier] {
         let baseKm = selectedDestination?.distanceKm ?? 2.8
-        let bikeEta = max(4, Int((baseKm * 2.4).rounded()))
-        let motoEta = max(3, Int((baseKm * 1.6).rounded()))
-        let pBike = max(7.50, 4.50 + baseKm * 1.45 + Double(bikeEta) * 0.15)
-        let fuelCostMoto = (baseKm / 35.0) * observedGasolinePrice
-        let pMoto = max(10.50, 6.50 + baseKm * 1.85 + Double(motoEta) * 0.22 + fuelCostMoto)
+        let bikeKm = mapboxBikeKm ?? baseKm
+        let motoKm = mapboxMotoKm ?? baseKm
+        let bikeEta = mapboxBikeMin ?? max(4, Int((bikeKm * 2.4).rounded()))
+        let motoEta = mapboxMotoMin ?? max(3, Int((motoKm * 1.6).rounded()))
+        let pBike = max(7.50, 4.50 + bikeKm * 1.45 + Double(bikeEta) * 0.15)
+        let fuelCostMoto = (motoKm / 35.0) * observedGasolinePrice
+        let pMoto = max(10.50, 6.50 + motoKm * 1.85 + Double(motoEta) * 0.22 + fuelCostMoto)
         let now = Date()
         let fmt = DateFormatter()
         fmt.dateFormat = "HH:mm"
@@ -233,7 +308,7 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 transport: .bicycle,
                 etaMinutes: bikeEta,
                 arrivalClock: bikeArrival,
-                distanceKm: baseKm,
+                distanceKm: bikeKm,
                 capacityLabel: "Até 8 kg",
                 price: pBike,
                 fuelCost: 0.0,
@@ -247,13 +322,13 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
                 transport: .moto,
                 etaMinutes: motoEta,
                 arrivalClock: motoArrival,
-                distanceKm: baseKm,
+                distanceKm: motoKm,
                 capacityLabel: "Até 20 kg",
                 price: pMoto,
                 fuelCost: fuelCostMoto,
                 isMostEconomical: false,
                 icon: "motorcycle",
-                description: "Calculado com gasolina R$ \(String(format: "%.2f", observedGasolinePrice).replacingOccurrences(of: ".", with: ","))/L"
+                description: "Entrega rápida por moto"
             )
         ]
     }
@@ -311,11 +386,22 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
         routeUnavailable = suggestion.isUnavailableArea
         confirmationCode = String(Int.random(in: 1000...9999))
         codeConfirmationInput = ""
+        routeCoordinates = []
+        mapboxBikeKm = nil
+        mapboxBikeMin = nil
+        mapboxMotoKm = nil
+        mapboxMotoMin = nil
         trackingStage = .recipientInfo
         driverProgress = 0.0
         trackingTimer?.invalidate()
         showPlanDeliverySheet = false
         showQuoteMapScreen = true
+
+        if !suggestion.isUnavailableArea {
+            let orig = originCoordinate
+            let dest = suggestion.coordinate
+            Task { await fetchMapboxDirections(origin: orig, dest: dest) }
+        }
     }
 
     func confirmRecipientAndContinue() {
