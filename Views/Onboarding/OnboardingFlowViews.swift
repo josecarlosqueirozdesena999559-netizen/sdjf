@@ -39,6 +39,7 @@ private struct ResponsiveStepContainer<Content: View>: View {
                 .frame(minHeight: geo.size.height, alignment: .top)
                 .frame(maxWidth: .infinity)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .background(ELColors.surface.ignoresSafeArea())
     }
@@ -74,31 +75,35 @@ private struct StepInputBox: View {
     @Binding var text: String
     var isSecure: Bool = false
     var keyboard: UIKeyboardType = .default
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(label)
-                .font(.el(13.5, weight: .medium))
+                .font(.el(13.5, weight: .semibold))
                 .foregroundColor(ELColors.ink)
 
             Group {
                 if isSecure {
                     SecureField(placeholder, text: $text)
+                        .focused($isFocused)
                 } else {
                     TextField(placeholder, text: $text)
                         .keyboardType(keyboard)
                         .autocapitalization(keyboard == .emailAddress ? .none : .words)
                         .disableAutocorrection(keyboard == .emailAddress)
+                        .focused($isFocused)
                 }
             }
             .font(.el(16, weight: .regular))
             .foregroundColor(ELColors.ink)
             .padding(.horizontal, 14)
             .frame(height: 54)
-            .background(ELColors.surface)
+            .background(isFocused ? ELColors.surface : ELColors.canvas)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .stroke(ELColors.graphite900, lineWidth: 1.5)
+                    .stroke(isFocused ? ELColors.graphite950 : ELColors.line, lineWidth: isFocused ? 2 : 1.2)
             )
         }
     }
@@ -115,7 +120,7 @@ struct LoginEmailStepView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let heroH = min(215, max(145, geo.size.height * 0.25))
+            let heroH = min(185, max(135, geo.size.height * 0.22))
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     DeliveryRouteHeroIllustration()

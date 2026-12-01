@@ -64,6 +64,7 @@ struct EntregaLeveApp: App {
                 }
             }
             .preferredColorScheme(.light)
+            .background(GlobalKeyboardDismissInstaller())
         }
     }
 }

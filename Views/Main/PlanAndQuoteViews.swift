@@ -125,6 +125,7 @@ struct PlanDeliverySheetView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .background(ELColors.surface)
         .onAppear {

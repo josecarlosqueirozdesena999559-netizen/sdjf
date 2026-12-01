@@ -114,7 +114,7 @@ workflows:
             NEXT_BUILD_NUMBER=$RESERVED_BUILD_NUMBER
           fi
           echo "Using iOS build number $NEXT_BUILD_NUMBER"
-          agvtool new-marketing-version 1.0.51
+          agvtool new-marketing-version 1.0.52
           agvtool new-version -all "$NEXT_BUILD_NUMBER"
 
       - name: Build IPA
