@@ -48,8 +48,11 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     ]
     @Published var backendBaseURL: String = "http://localhost:3080"
 
-    // Rastreio em tempo real e Zoom do Mapa
-    @Published var trackingStage: TrackingStage = .quote
+    // Rastreio em tempo real, Nome do cliente, Código de confirmação e Zoom do Mapa
+    @Published var trackingStage: TrackingStage = .recipientInfo
+    @Published var recipientName: String = ""
+    @Published var confirmationCode: String = ""
+    @Published var codeConfirmationInput: String = ""
     @Published var driverProgress: Double = 0.0
     @Published var assignedDriverName: String = "Lucas Ferreira"
     @Published var assignedDriverRating: String = "4,9"
@@ -306,11 +309,43 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
     func selectDestinationAndOpenQuote(_ suggestion: AddressSuggestion) {
         selectedDestination = suggestion
         routeUnavailable = suggestion.isUnavailableArea
-        trackingStage = .quote
+        confirmationCode = String(Int.random(in: 1000...9999))
+        codeConfirmationInput = ""
+        trackingStage = .recipientInfo
         driverProgress = 0.0
         trackingTimer?.invalidate()
         showPlanDeliverySheet = false
         showQuoteMapScreen = true
+    }
+
+    func confirmRecipientAndContinue() {
+        let name = recipientName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.count < 2 {
+            showToast("Preencha o nome do cliente que vai receber.")
+            return
+        }
+        trackingStage = .quote
+    }
+
+    func confirmDeliveryCode() {
+        let entered = codeConfirmationInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if entered != confirmationCode {
+            showToast("Código incorreto. Informe \(confirmationCode) para confirmar.")
+            return
+        }
+        trackingStage = .delivered
+        if !orders.isEmpty {
+            let first = orders[0]
+            orders[0] = DeliveryOrder(
+                destinationTitle: first.destinationTitle,
+                originTitle: first.originTitle,
+                tierName: first.tierName,
+                priceText: first.priceText,
+                dateText: "Concluída agora",
+                statusText: "Entregue · Cód. \(confirmationCode)"
+            )
+        }
+        showToast("Entrega confirmada com sucesso!")
     }
 
     func startSearchingAndTrackingDriver() {
@@ -360,18 +395,7 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
                     self.driverProgress = min(1.0, self.driverProgress + 0.05)
                     self.trackingStage = .onTheWay
                 } else {
-                    self.trackingStage = .delivered
-                    if !self.orders.isEmpty {
-                        let first = self.orders[0]
-                        self.orders[0] = DeliveryOrder(
-                            destinationTitle: first.destinationTitle,
-                            originTitle: first.originTitle,
-                            tierName: first.tierName,
-                            priceText: first.priceText,
-                            dateText: "Concluída agora",
-                            statusText: "Entregue"
-                        )
-                    }
+                    self.trackingStage = .awaitingCodeConfirmation
                     timer.invalidate()
                 }
             }

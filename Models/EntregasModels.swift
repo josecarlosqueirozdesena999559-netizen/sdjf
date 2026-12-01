@@ -80,10 +80,12 @@ enum MainTab: Int, CaseIterable {
 }
 
 enum TrackingStage: Equatable {
+    case recipientInfo
     case quote
     case searchingDriver
     case driverAssigned
     case onTheWay
+    case awaitingCodeConfirmation
     case delivered
 }
 

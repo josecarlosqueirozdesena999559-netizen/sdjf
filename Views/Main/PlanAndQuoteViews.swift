@@ -170,7 +170,7 @@ struct QuoteMapScreen: View {
                 }
 
                 // Ícones de motos e bicicletas disponíveis no mapa (grade H3)
-                if store.trackingStage == .quote || store.trackingStage == .searchingDriver {
+                if store.trackingStage == .recipientInfo || store.trackingStage == .quote || store.trackingStage == .searchingDriver {
                     ForEach(store.nearbyDrivers.filter(\.isAvailable)) { driver in
                         Annotation(driver.transport.rawValue, coordinate: driver.coordinate) {
                             ZStack {
@@ -300,12 +300,16 @@ struct QuoteMapScreen: View {
                     unavailableBottomSheet
                 } else {
                     switch store.trackingStage {
+                    case .recipientInfo:
+                        recipientInfoBottomSheet
                     case .quote:
                         chooseDeliveryBottomSheet
                     case .searchingDriver:
                         searchingDriverBottomSheet
-                    case .driverAssigned, .onTheWay, .delivered:
+                    case .driverAssigned, .onTheWay:
                         liveTrackingBottomSheet
+                    case .awaitingCodeConfirmation, .delivered:
+                        awaitingCodeBottomSheet
                     }
                 }
             }
@@ -364,6 +368,102 @@ struct QuoteMapScreen: View {
         }
     }
 
+    // Estágio 0 (antes de Bike/Moto): Preencher Nome do Cliente + Código gerado pelo sistema
+    private var recipientInfoBottomSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Spacer()
+                Capsule()
+                    .fill(ELColors.line)
+                    .frame(width: 42, height: 4)
+                Spacer()
+            }
+            .padding(.top, 10)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Dados do cliente recebedor")
+                    .font(.el(19, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                Text("Preencha quem vai receber e anote o código de confirmação.")
+                    .font(.el(13, weight: .regular))
+                    .foregroundColor(ELColors.muted)
+            }
+            .padding(.horizontal, 18)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Nome completo do cliente")
+                    .font(.el(13, weight: .semibold))
+                    .foregroundColor(ELColors.ink)
+
+                TextField("Digite o nome de quem vai receber", text: $store.recipientName)
+                    .font(.el(15.5, weight: .regular))
+                    .foregroundColor(ELColors.ink)
+                    .padding(.horizontal, 14)
+                    .frame(height: 50)
+                    .background(ELColors.canvas)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ELColors.graphite950, lineWidth: 1.5))
+            }
+            .padding(.horizontal, 18)
+
+            // Código de entrega gerado automaticamente pelo sistema
+            HStack(spacing: 12) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(ELColors.ink)
+                    .frame(width: 42, height: 42)
+                    .background(ELColors.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Código de confirmação gerado")
+                        .font(.el(12.5, weight: .medium))
+                        .foregroundColor(ELColors.muted)
+                    Text("Informe este código ao entregador somente na entrega")
+                        .font(.el(11.5, weight: .regular))
+                        .foregroundColor(ELColors.mutedLight)
+                }
+
+                Spacer()
+
+                Text(store.confirmationCode)
+                    .font(.el(20, weight: .bold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(ELColors.graphite950)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .padding(12)
+            .background(ELColors.surfaceSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(ELColors.line, lineWidth: 1))
+            .padding(.horizontal, 18)
+
+            Button {
+                store.confirmRecipientAndContinue()
+            } label: {
+                HStack {
+                    Text("Escolher Bike ou Moto")
+                        .font(.el(16, weight: .bold))
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 16, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 20)
+                .frame(height: 52)
+                .background(ELColors.graphite950)
+                .clipShape(Capsule())
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 18)
+        }
+        .background(ELColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .shadow(color: ELColors.graphite950.opacity(0.16), radius: 18, y: -4)
+    }
+
     // Estágio 1: Escolha Bike ou Moto + Valores + KM + Horário de chegada
     private var chooseDeliveryBottomSheet: some View {
         VStack(spacing: 12) {
@@ -381,6 +481,16 @@ struct QuoteMapScreen: View {
                     .font(.el(12.5, weight: .semibold))
                     .foregroundColor(ELColors.muted)
             }
+            .padding(.horizontal, 18)
+
+            HStack(spacing: 6) {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("Recebedor: \(store.recipientName) · Cód. \(store.confirmationCode)")
+                    .font(.el(12, weight: .semibold))
+                Spacer()
+            }
+            .foregroundColor(ELColors.ink)
             .padding(.horizontal, 18)
 
             HStack(spacing: 6) {
@@ -645,7 +755,7 @@ struct QuoteMapScreen: View {
                 dismiss()
                 store.selectedTab = .activity
             } label: {
-                Text(store.trackingStage == .delivered ? "Concluir e ver em Atividade" : "Ver resumo em Atividade")
+                Text("Acompanhar · Código \(store.confirmationCode)")
                     .font(.el(15.5, weight: .bold))
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -655,6 +765,108 @@ struct QuoteMapScreen: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 18)
+        }
+        .background(ELColors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .shadow(color: ELColors.graphite950.opacity(0.16), radius: 18, y: -4)
+    }
+
+    // Estágio 4: Tela dedicada após chegada do entregador para confirmar código de entrega
+    private var awaitingCodeBottomSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Spacer()
+                Capsule()
+                    .fill(ELColors.line)
+                    .frame(width: 42, height: 4)
+                Spacer()
+            }
+            .padding(.top, 10)
+
+            if store.trackingStage == .delivered {
+                VStack(spacing: 14) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 48))
+                        .foregroundColor(ELColors.graphite950)
+
+                    Text("Entrega confirmada!")
+                        .font(.el(21, weight: .bold))
+                        .foregroundColor(ELColors.ink)
+
+                    Text("Recebedor \(store.recipientName) confirmou o código \(store.confirmationCode) com \(store.assignedDriverName).")
+                        .font(.el(13.5, weight: .regular))
+                        .foregroundColor(ELColors.muted)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 18)
+
+                    Button {
+                        store.cancelSearchingDriver()
+                        dismiss()
+                        store.selectedTab = .activity
+                    } label: {
+                        Text("Concluir e ver histórico")
+                            .font(.el(16, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(ELColors.graphite950)
+                            .clipShape(Capsule())
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.bottom, 18)
+                }
+                .frame(maxWidth: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Entregador chegou no local!")
+                        .font(.el(19, weight: .bold))
+                        .foregroundColor(ELColors.ink)
+                    Text("Confirme o código com \(store.assignedDriverName) para concluir a entrega para \(store.recipientName).")
+                        .font(.el(13, weight: .regular))
+                        .foregroundColor(ELColors.muted)
+                }
+                .padding(.horizontal, 18)
+
+                HStack {
+                    Text("Código do pedido:")
+                        .font(.el(13, weight: .medium))
+                        .foregroundColor(ELColors.muted)
+                    Spacer()
+                    Text(store.confirmationCode)
+                        .font(.el(17, weight: .bold))
+                        .foregroundColor(ELColors.ink)
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .background(ELColors.surfaceSoft)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 18)
+
+                TextField("Digite o código de 4 dígitos", text: $store.codeConfirmationInput)
+                    .font(.el(18, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.center)
+                    .frame(height: 54)
+                    .background(ELColors.canvas)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(ELColors.graphite950, lineWidth: 1.5))
+                    .padding(.horizontal, 18)
+
+                Button {
+                    store.confirmDeliveryCode()
+                } label: {
+                    Text("Confirmar entrega")
+                        .font(.el(16, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(ELColors.graphite950)
+                        .clipShape(Capsule())
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 18)
+            }
         }
         .background(ELColors.surface)
         .clipShape(RoundedRectangle(cornerRadius: 22))
