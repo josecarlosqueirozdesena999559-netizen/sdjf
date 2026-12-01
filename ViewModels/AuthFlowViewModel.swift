@@ -84,9 +84,19 @@ final class AuthFlowViewModel: ObservableObject {
             go(to: isNew ? .registerPassword : .loginPassword, forward: false)
         case .permissionNotifications(let isNew):
             go(to: .permissionLocation(isNewAccount: isNew), forward: false)
-        case .authDone:
+        case .storeHome, .driverHome:
             go(to: .welcome, forward: false)
         }
+    }
+
+    func enterAppHome() {
+        let role = authenticatedAccount?.role ?? selectedRole
+        go(to: role == .store ? .storeHome : .driverHome, forward: true)
+    }
+
+    func logout() {
+        authenticatedAccount = nil
+        go(to: .welcome, forward: false)
     }
 
     // MARK: - Step Validations

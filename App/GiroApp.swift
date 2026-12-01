@@ -36,8 +36,10 @@ struct GiroApp: App {
                         LocationPermissionView(isNewAccount: isNewAccount)
                     case .permissionNotifications(let isNewAccount):
                         NotificationPermissionView(isNewAccount: isNewAccount)
-                    case .authDone(let isNewAccount):
-                        AuthDoneView(isNewAccount: isNewAccount)
+                    case .storeHome:
+                        StoreMainView()
+                    case .driverHome:
+                        DriverMainView()
                     }
                 }
                 .transition(stepTransition)

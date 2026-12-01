@@ -20,10 +20,10 @@ enum GiroAccountRole: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var systemImage: String {
+    var assetIconName: String {
         switch self {
-        case .cyclist: return "bicycle"
-        case .store: return "storefront.fill"
+        case .cyclist: return "illo_bike"
+        case .store: return "illo_store"
         }
     }
 }
@@ -41,7 +41,8 @@ enum GiroAuthRoute: Equatable {
     case registerPassword
     case permissionLocation(isNewAccount: Bool)
     case permissionNotifications(isNewAccount: Bool)
-    case authDone(isNewAccount: Bool)
+    case storeHome
+    case driverHome
 }
 
 struct GiroLocalAccount: Codable, Identifiable {

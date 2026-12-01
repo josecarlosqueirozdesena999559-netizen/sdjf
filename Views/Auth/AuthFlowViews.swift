@@ -70,12 +70,10 @@ struct RegisterRoleStepView: View {
                         auth.chooseRole(role)
                     } label: {
                         HStack(spacing: 16) {
-                            Image(systemName: role.systemImage)
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(GiroColors.accent)
-                                .frame(width: 44, height: 44)
-                                .background(GiroColors.accentSoft)
-                                .clipShape(Circle())
+                            Image(role.assetIconName)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 54, height: 54)
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(role.title)
@@ -277,20 +275,18 @@ struct LocationPermissionView: View {
 
             Spacer()
 
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "location.fill")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(GiroColors.accent)
-                    .frame(width: 68, height: 68)
-                    .background(GiroColors.accentSoft)
-                    .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 16) {
+                Image("illo_pin")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 78, height: 78)
 
                 Text("Ative sua localização")
                     .font(.giro(28, weight: .heavy))
                     .tracking(-0.6)
                     .foregroundStyle(GiroColors.textPrimary)
 
-                Text("Usamos o GPS para mostrar sua rua real no Mapbox e conectar lojas aos ciclistas mais próximos.")
+                Text("Usamos o GPS para mostrar sua rua real no mapa e conectar lojas aos ciclistas mais próximos.")
                     .font(.giro(15, weight: .regular))
                     .foregroundStyle(GiroColors.textSecondary)
                     .lineSpacing(3)
@@ -338,13 +334,11 @@ struct NotificationPermissionView: View {
 
             Spacer()
 
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "bell.badge.fill")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(GiroColors.accent)
-                    .frame(width: 68, height: 68)
-                    .background(GiroColors.accentSoft)
-                    .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 16) {
+                Image("illo_bell")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 78, height: 78)
 
                 Text("Ative as notificações")
                     .font(.giro(28, weight: .heavy))
@@ -362,12 +356,12 @@ struct NotificationPermissionView: View {
             VStack(spacing: 12) {
                 GiroPrimaryButton(title: "Ativar notificações", systemImage: "bell.fill") {
                     permissions.requestNotificationPermission {
-                        auth.go(to: .authDone(isNewAccount: isNewAccount), forward: true)
+                        auth.enterAppHome()
                     }
                 }
 
                 Button {
-                    auth.go(to: .authDone(isNewAccount: isNewAccount), forward: true)
+                    auth.enterAppHome()
                 } label: {
                     Text("Agora não")
                         .font(.giro(15, weight: .semibold))
@@ -377,55 +371,6 @@ struct NotificationPermissionView: View {
                 }
             }
             .padding(.bottom, 12)
-        }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(GiroColors.background.ignoresSafeArea())
-    }
-}
-
-// MARK: - Clean Auth Completion Screen
-struct AuthDoneView: View {
-    @EnvironmentObject private var auth: AuthFlowViewModel
-    let isNewAccount: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            GiroBackButton {
-                auth.go(to: .welcome, forward: false)
-            }
-            .padding(.top, 8)
-
-            Spacer()
-
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 52))
-                    .foregroundStyle(GiroColors.accent)
-
-                Text(isNewAccount ? "Conta criada!" : "Tudo pronto!")
-                    .font(.giro(30, weight: .heavy))
-                    .tracking(-0.6)
-                    .foregroundStyle(GiroColors.textPrimary)
-
-                if let acc = auth.authenticatedAccount {
-                    Text(
-                        isNewAccount
-                            ? "Bem-vindo ao GIRO, \(acc.storeName ?? acc.name). Seu cadastro como \(acc.role.title.lowercased()) foi salvo."
-                            : "Você entrou como \(acc.storeName ?? acc.name) (\(acc.role.title))."
-                    )
-                    .font(.giro(15, weight: .regular))
-                    .foregroundStyle(GiroColors.textSecondary)
-                    .lineSpacing(3)
-                }
-            }
-
-            Spacer()
-
-            GiroPrimaryButton(title: "Voltar ao início", systemImage: nil) {
-                auth.go(to: .welcome, forward: false)
-            }
-            .padding(.bottom, 14)
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

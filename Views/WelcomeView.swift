@@ -30,23 +30,17 @@ struct WelcomeView: View {
 
             // Foreground Content
             VStack(alignment: .leading, spacing: 0) {
-                // Top Brand Header
-                HStack(spacing: 8) {
-                    Image(systemName: "bicycle")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(GiroColors.background)
-                        .frame(width: 32, height: 32)
-                        .background(GiroColors.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                    Text("GIRO")
-                        .font(.giro(22, weight: .heavy))
-                        .tracking(-0.6)
-                        .foregroundStyle(GiroColors.textPrimary)
+                // Top Official GIRO Logo
+                HStack {
+                    Image("giro_logo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 26)
+                        .accessibilityLabel("GIRO")
 
                     Spacer()
                 }
-                .padding(.top, 12)
+                .padding(.top, 14)
 
                 Spacer()
 
