@@ -69,7 +69,7 @@ enum MainTab: Int, CaseIterable {
 }
 
 enum ServiceMode: String, CaseIterable {
-    case deliveries = "EntregasLeve"
+    case deliveries = "EntregaLeve"
     case markets = "Mercados"
 
     var icon: String {

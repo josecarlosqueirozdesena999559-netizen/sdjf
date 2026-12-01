@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct EntregasLeveApp: App {
+struct EntregaLeveApp: App {
     @StateObject private var store = EntregasStore()
 
     var body: some Scene {

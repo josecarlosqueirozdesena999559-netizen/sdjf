@@ -50,7 +50,7 @@ struct HomeDeliveryView: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
 
-                // Seletor superior: EntregasLeve | Mercados (fiel ao modelo Uber | iFood)
+                // Seletor superior: EntregaLeve | Mercados (fiel ao modelo Uber | iFood)
                 HStack(spacing: 28) {
                     Spacer()
                     ForEach(ServiceMode.allCases, id: \.rawValue) { mode in
@@ -181,7 +181,7 @@ struct HomeDeliveryView: View {
                 // Banner destaque em grafite escuro SISTE-Claro (#252c30)
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("Precisa enviar?\nPeça EntregasLeve")
+                        Text("Precisa enviar?\nPeça EntregaLeve")
                             .font(.el(20, weight: .bold))
                             .foregroundColor(.white)
                             .lineSpacing(2)

@@ -21,7 +21,7 @@ struct OptionsGridView: View {
                     .foregroundColor(ELColors.ink)
                     .padding(.top, 16)
 
-                Text("Escolha um serviço do EntregasLeve")
+                Text("Escolha um serviço do EntregaLeve")
                     .font(.el(14, weight: .regular))
                     .foregroundColor(ELColors.muted)
 
@@ -130,7 +130,7 @@ struct AccountProfileView: View {
 
     private var displayName: String {
         let full = store.fullName.trimmingCharacters(in: .whitespaces)
-        return full.isEmpty ? "Cliente EntregasLeve" : full
+        return full.isEmpty ? "Cliente EntregaLeve" : full
     }
 
     var body: some View {
@@ -146,20 +146,20 @@ struct AccountProfileView: View {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 12))
                                 .foregroundColor(ELColors.graphite900)
-                            Text("5,00 · EntregasLeve")
+                            Text("5,00 · EntregaLeve")
                                 .font(.el(13, weight: .medium))
                                 .foregroundColor(ELColors.muted)
                         }
                     }
                     Spacer()
 
-                    EntregasLeveLogoMark(size: 54)
+                    EntregaLeveLogoMark(size: 54)
                 }
                 .padding(.top, 16)
 
                 HStack(spacing: 10) {
                     accountQuickBox(icon: "questionmark.circle", title: "Ajuda") {
-                        store.showToast("Central de ajuda EntregasLeve ativa.")
+                        store.showToast("Central de ajuda EntregaLeve ativa.")
                     }
                     accountQuickBox(icon: "creditcard", title: "Pagamento") {
                         store.showToast("Método padrão: \(store.selectedPayment.rawValue)")
@@ -175,7 +175,7 @@ struct AccountProfileView: View {
                         store.selectedTab = .home
                     }
                     Divider().background(ELColors.lineSoft)
-                    accountRow(icon: "shield.checkmark", title: "Código da Comunidade EntregasLeve") {
+                    accountRow(icon: "shield.checkmark", title: "Código da Comunidade EntregaLeve") {
                         store.showCommunityModal = true
                     }
                     Divider().background(ELColors.lineSoft)

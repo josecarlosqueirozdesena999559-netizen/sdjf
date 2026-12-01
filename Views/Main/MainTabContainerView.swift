@@ -130,7 +130,7 @@ struct InboxNotificationsSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 inboxRow(
                     icon: "shippingbox.fill",
-                    title: "Bem-vindo ao EntregasLeve",
+                    title: "Bem-vindo ao EntregaLeve",
                     subtitle: "Envie pacotes, documentos e compras com rastreio em tempo real.",
                     time: "Agora"
                 )

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Paleta SISTE-Claro aplicada ao EntregasLeve
+// MARK: - Paleta SISTE-Claro aplicada ao EntregaLeve
 enum ELColors {
     static let graphite950 = Color(hex: "#252C30")
     static let graphite900 = Color(hex: "#30383D")
@@ -68,20 +68,57 @@ extension Font {
     }
 }
 
-// MARK: - Logo Geométrico EntregasLeve (estilo grafite + minimalista)
-struct EntregasLeveLogoMark: View {
-    var size: CGFloat = 32
+// MARK: - Logo Geométrico EntregaLeve (estilo grafite + minimalista)
+struct EntregaLeveLogoMark: View {
+    var size: CGFloat = 34
     var inverted: Bool = false
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.26)
-                .fill(inverted ? ELColors.surface : ELColors.graphite900)
+            RoundedRectangle(cornerRadius: size * 0.27)
+                .fill(
+                    LinearGradient(
+                        colors: inverted ? [ELColors.surface, ELColors.canvas] : [ELColors.graphite950, ELColors.graphite850],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
                 .frame(width: size, height: size)
 
-            Image(systemName: "bicycle")
-                .font(.system(size: size * 0.46, weight: .semibold))
-                .foregroundColor(inverted ? ELColors.graphite900 : ELColors.canvas)
+            // Linhas de velocidade + bicicleta minimalista
+            HStack(spacing: size * 0.06) {
+                VStack(alignment: .trailing, spacing: size * 0.08) {
+                    Capsule()
+                        .fill((inverted ? ELColors.graphite900 : ELColors.canvas).opacity(0.85))
+                        .frame(width: size * 0.16, height: max(2, size * 0.07))
+                    Capsule()
+                        .fill((inverted ? ELColors.graphite800 : ELColors.line).opacity(0.7))
+                        .frame(width: size * 0.11, height: max(2, size * 0.07))
+                }
+                Image(systemName: "bicycle")
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundColor(inverted ? ELColors.graphite900 : ELColors.canvas)
+            }
+        }
+        .shadow(color: ELColors.graphite950.opacity(0.12), radius: 4, y: 2)
+    }
+}
+
+struct EntregaLeveWordmark: View {
+    var logoSize: CGFloat = 34
+    var fontSize: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: 10) {
+            EntregaLeveLogoMark(size: logoSize)
+            (
+                Text("Entrega")
+                    .font(.el(fontSize, weight: .bold))
+                    .foregroundColor(ELColors.ink)
+                + Text("Leve")
+                    .font(.el(fontSize, weight: .medium))
+                    .foregroundColor(ELColors.muted)
+            )
         }
     }
 }

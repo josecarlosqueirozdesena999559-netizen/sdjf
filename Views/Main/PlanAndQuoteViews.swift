@@ -471,7 +471,7 @@ struct QuoteMapScreen: View {
                 .font(.el(17, weight: .semibold))
                 .foregroundColor(ELColors.ink)
 
-            Text("Esta região ainda está fora da área de cobertura do EntregasLeve.")
+            Text("Esta região ainda está fora da área de cobertura do EntregaLeve.")
                 .font(.el(13, weight: .regular))
                 .foregroundColor(ELColors.muted)
                 .multilineTextAlignment(.center)

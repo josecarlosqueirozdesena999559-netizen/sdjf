@@ -23,8 +23,8 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: "EntregasLeve"
-        CFBundleName: "EntregasLeve"
+        CFBundleDisplayName: "EntregaLeve"
+        CFBundleName: "EntregaLeve"
         CFBundleDevelopmentRegion: "pt-BR"
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
@@ -55,8 +55,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.achou.com
-        CURRENT_PROJECT_VERSION: 232
-        MARKETING_VERSION: "1.0.46"
+        CURRENT_PROJECT_VERSION: 233
+        MARKETING_VERSION: "1.0.47"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         IPHONEOS_DEPLOYMENT_TARGET: "17.0"

@@ -94,61 +94,63 @@ struct LoginEmailStepView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Spacer().frame(height: 60)
-
-            HStack(spacing: 10) {
-                EntregasLeveLogoMark(size: 32)
-                Text("EntregasLeve")
-                    .font(.el(16, weight: .bold))
-                    .foregroundColor(ELColors.ink)
-            }
-            .padding(.bottom, 22)
-
-            Text("Qual é o seu e-mail?")
-                .font(.el(28, weight: .bold))
-                .foregroundColor(ELColors.ink)
-
-            Text("Use os dados da sua conta.")
-                .font(.el(15, weight: .regular))
-                .foregroundColor(ELColors.muted)
-                .padding(.top, 6)
-                .padding(.bottom, 22)
-
-            StepInputBox(
-                label: "E-mail",
-                placeholder: "nome@exemplo.com",
-                text: $store.emailText,
-                keyboard: .emailAddress
-            )
-            .padding(.bottom, 16)
-
-            PrimaryStepButton(title: "Continuar") {
-                if !isValidEmail {
-                    store.showToast("Informe um e-mail válido.")
-                    return
-                }
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    store.flowStep = .loginPassword
-                }
-            }
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    store.flowStep = .registerRole
-                }
-            } label: {
-                Text("Criar conta")
-                    .font(.el(14.5, weight: .medium))
-                    .foregroundColor(ELColors.ink)
-                    .underline()
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                DeliveryRouteHeroIllustration()
+                    .frame(height: 195)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 18)
-            }
+                    .clipped()
 
-            Spacer()
+                VStack(alignment: .leading, spacing: 0) {
+                    EntregaLeveWordmark(logoSize: 34, fontSize: 18)
+                        .padding(.top, 22)
+                        .padding(.bottom, 18)
+
+                    Text("Qual é o seu e-mail?")
+                        .font(.el(28, weight: .bold))
+                        .foregroundColor(ELColors.ink)
+
+                    Text("Use os dados da sua conta.")
+                        .font(.el(15, weight: .regular))
+                        .foregroundColor(ELColors.muted)
+                        .padding(.top, 6)
+                        .padding(.bottom, 22)
+
+                    StepInputBox(
+                        label: "E-mail",
+                        placeholder: "nome@exemplo.com",
+                        text: $store.emailText,
+                        keyboard: .emailAddress
+                    )
+                    .padding(.bottom, 16)
+
+                    PrimaryStepButton(title: "Continuar") {
+                        if !isValidEmail {
+                            store.showToast("Informe um e-mail válido.")
+                            return
+                        }
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            store.flowStep = .loginPassword
+                        }
+                    }
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            store.flowStep = .registerRole
+                        }
+                    } label: {
+                        Text("Criar conta")
+                            .font(.el(14.5, weight: .medium))
+                            .foregroundColor(ELColors.ink)
+                            .underline()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 18)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 28)
+            }
         }
-        .padding(.horizontal, 24)
         .background(ELColors.surface)
     }
 }
@@ -809,7 +811,7 @@ struct AcceptTermsView: View {
             }
             .padding(.top, 20)
 
-            Text("Aceite os Termos e condições e leia o Aviso de Privacidade da EntregasLeve")
+            Text("Aceite os Termos e condições e leia o Aviso de Privacidade da EntregaLeve")
                 .font(.el(24, weight: .bold))
                 .foregroundColor(ELColors.ink)
                 .lineSpacing(3)
@@ -897,7 +899,7 @@ struct PushPermissionView: View {
                 .foregroundColor(ELColors.ink)
                 .lineSpacing(3)
 
-            Text("Permita as notificações push da EntregasLeve para receber status da entrega, atualizações do entregador e ofertas promocionais.")
+            Text("Permita as notificações push da EntregaLeve para receber status da entrega, atualizações do entregador e ofertas promocionais.")
                 .font(.el(14, weight: .regular))
                 .foregroundColor(ELColors.muted)
                 .lineSpacing(4)
@@ -914,7 +916,7 @@ struct PushPermissionView: View {
     }
 }
 
-// MARK: - Código da Comunidade EntregasLeve
+// MARK: - Código da Comunidade EntregaLeve
 struct CommunityCodeView: View {
     @EnvironmentObject var store: EntregasStore
     var isModal: Bool = false
@@ -944,7 +946,7 @@ struct CommunityCodeView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Código da Comunidade EntregasLeve")
+                    Text("Código da Comunidade EntregaLeve")
                         .font(.el(15, weight: .semibold))
                         .foregroundColor(ELColors.ink)
                         .padding(.top, 20)
@@ -1025,8 +1027,8 @@ struct WelcomeSplashView: View {
             .padding(.top, 14)
 
             HStack(spacing: 10) {
-                EntregasLeveLogoMark(size: 34)
-                Text("EntregasLeve")
+                EntregaLeveLogoMark(size: 34)
+                Text("EntregaLeve")
                     .font(.el(17, weight: .bold))
                     .foregroundColor(ELColors.ink)
                 Spacer()
@@ -1038,7 +1040,7 @@ struct WelcomeSplashView: View {
             Spacer()
 
             VStack(spacing: 14) {
-                Text("EntregasLeve te dá as\nboas-vindas!")
+                Text("EntregaLeve te dá as\nboas-vindas!")
                     .font(.el(30, weight: .bold))
                     .foregroundColor(ELColors.mutedLight)
                     .multilineTextAlignment(.center)
