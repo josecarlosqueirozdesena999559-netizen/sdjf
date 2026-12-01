@@ -410,7 +410,8 @@ app.post('/api/orders', async (req, res) => {
       distanceKm = 2.8,
       etaMinutes = 8,
       priceBrl = 9.94,
-      paymentMethod = 'Apple Pay'
+      paymentMethod = 'Apple Pay',
+      confirmationCode = String(Math.floor(1000 + Math.random() * 9000))
     } = req.body;
 
     const originH3 = h3.latLngToCell(Number(originLat), Number(originLng), H3_RESOLUTION);
@@ -429,10 +430,10 @@ app.post('/api/orders', async (req, res) => {
     const driver = drivers[0] || null;
 
     const { rows } = await pool.query(
-      `INSERT INTO orders (user_id, driver_id, origin_address, origin_lat, origin_lng, origin_h3, dest_address, dest_lat, dest_lng, dest_h3, transport_type, distance_km, eta_minutes, fuel_price_used, price_brl, payment_method, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'driver_assigned')
+      `INSERT INTO orders (user_id, driver_id, origin_address, origin_lat, origin_lng, origin_h3, dest_address, dest_lat, dest_lng, dest_h3, transport_type, distance_km, eta_minutes, fuel_price_used, price_brl, payment_method, confirmation_code, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'driver_assigned')
        RETURNING *`,
-      [userId, driver?.driver_id || null, originAddress, originLat, originLng, originH3, destAddress, destLat, destLng, destH3, transportType, distanceKm, etaMinutes, gasolinePrice, priceBrl, paymentMethod]
+      [userId, driver?.driver_id || null, originAddress, originLat, originLng, originH3, destAddress, destLat, destLng, destH3, transportType, distanceKm, etaMinutes, gasolinePrice, priceBrl, paymentMethod, confirmationCode]
     );
     const order = rows[0];
     await pool.query(`INSERT INTO order_events (order_id, status, note) VALUES ($1, 'driver_assigned', 'Entregador conectado via H3 + Socket.IO')`, [order.id]);
@@ -440,6 +441,43 @@ app.post('/api/orders', async (req, res) => {
 
     io.emit('order:update', { orderId: order.id, status: 'driver_assigned', driver });
     res.json({ order, driver });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Endpoints do Lojista (listar envios e confirmar entrega com código)
+app.get('/api/merchant/orders', async (_req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT o.*, u.full_name AS driver_name
+       FROM orders o
+       LEFT JOIN users u ON u.id = o.driver_id
+       ORDER BY o.created_at DESC
+       LIMIT 50`
+    );
+    res.json({ orders: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/merchant/orders/:id/confirm', async (req, res) => {
+  try {
+    const orderId = Number(req.params.id);
+    const code = String(req.body?.code || '').trim();
+    const { rows } = await pool.query(`SELECT * FROM orders WHERE id = $1 LIMIT 1`, [orderId]);
+    if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
+    if (rows[0].confirmation_code !== code) return res.status(400).json({ error: 'Código de confirmação incorreto.' });
+
+    const { rows: updated } = await pool.query(
+      `UPDATE orders SET status = 'delivered' WHERE id = $1 RETURNING *`,
+      [orderId]
+    );
+    await pool.query(`INSERT INTO order_events (order_id, status, note) VALUES ($1, 'delivered', 'Código confirmado na entrega')`, [orderId]);
+    await redis.set(`order:${orderId}:status`, 'delivered', 'EX', 3600);
+    io.emit('order:update', { orderId, status: 'delivered' });
+    res.json({ order: updated[0] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

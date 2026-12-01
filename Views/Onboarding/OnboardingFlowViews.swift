@@ -109,18 +109,13 @@ private struct StepInputBox: View {
     }
 }
 
-// MARK: - Login Passo 1: Qual é o seu e-mail? (somente e-mail, sem Apple/Google)
-struct LoginEmailStepView: View {
+// MARK: - Tela Inicial: Animação + Tipografia estilo site + Continuar / Cadastre-se
+struct WelcomeLandingView: View {
     @EnvironmentObject var store: EntregasStore
-
-    private var isValidEmail: Bool {
-        let trimmed = store.emailText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.contains("@") && trimmed.contains(".")
-    }
 
     var body: some View {
         GeometryReader { geo in
-            let heroH = min(185, max(135, geo.size.height * 0.22))
+            let heroH = min(230, max(165, geo.size.height * 0.28))
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     DeliveryRouteHeroIllustration()
@@ -128,34 +123,25 @@ struct LoginEmailStepView: View {
                         .frame(maxWidth: .infinity)
                         .clipped()
 
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Qual é o seu e-mail?")
-                            .font(.el(26, weight: .bold))
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Venda mais.\nEntregue mais fácil.\nConecte-se ao seu\ncliente.")
+                            .font(.el(31, weight: .bold))
+                            .tracking(-0.8)
+                            .lineSpacing(1)
                             .foregroundColor(ELColors.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 22)
 
-                        Text("Use os dados da sua conta.")
-                            .font(.el(15, weight: .regular))
+                        Text("Sua loja, seus pedidos e entregas locais conectados em tempo real, de bike ou moto.")
+                            .font(.el(15.5, weight: .regular))
                             .foregroundColor(ELColors.muted)
-                            .padding(.top, 6)
-                            .padding(.bottom, 22)
-
-                        StepInputBox(
-                            label: "E-mail",
-                            placeholder: "nome@exemplo.com",
-                            text: $store.emailText,
-                            keyboard: .emailAddress
-                        )
-                        .padding(.bottom, 16)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 12)
 
                         PrimaryStepButton(title: "Continuar") {
-                            if !isValidEmail {
-                                store.showToast("Informe um e-mail válido.")
-                                return
-                            }
                             withAnimation(.easeInOut(duration: 0.2)) {
-                                store.flowStep = .loginPassword
+                                store.flowStep = .loginEmail
                             }
                         }
 
@@ -166,12 +152,14 @@ struct LoginEmailStepView: View {
                                 store.flowStep = .registerRole
                             }
                         } label: {
-                            Text("Criar conta")
-                                .font(.el(14.5, weight: .medium))
+                            Text("Cadastre-se")
+                                .font(.el(16, weight: .semibold))
                                 .foregroundColor(ELColors.ink)
-                                .underline()
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, 18)
+                                .frame(height: 52)
+                                .background(ELColors.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ELColors.line, lineWidth: 1.2))
                         }
                     }
                     .padding(.horizontal, geo.size.width > 500 ? 32 : 22)
@@ -183,6 +171,70 @@ struct LoginEmailStepView: View {
             }
         }
         .background(ELColors.surface.ignoresSafeArea())
+    }
+}
+
+// MARK: - Login Passo 1: Qual é o seu e-mail? (somente e-mail, sem Apple/Google)
+struct LoginEmailStepView: View {
+    @EnvironmentObject var store: EntregasStore
+
+    private var isValidEmail: Bool {
+        let trimmed = store.emailText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.contains("@") && trimmed.contains(".")
+    }
+
+    var body: some View {
+        ResponsiveStepContainer {
+            TopBackPillButton {
+                store.flowStep = .welcomeLanding
+            }
+            .padding(.top, 20)
+            .padding(.bottom, 22)
+
+            Text("Qual é o seu e-mail?")
+                .font(.el(28, weight: .bold))
+                .tracking(-0.5)
+                .foregroundColor(ELColors.ink)
+
+            Text("Use os dados da sua conta.")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+
+            StepInputBox(
+                label: "E-mail",
+                placeholder: "nome@exemplo.com",
+                text: $store.emailText,
+                keyboard: .emailAddress
+            )
+            .padding(.bottom, 16)
+
+            PrimaryStepButton(title: "Continuar") {
+                if !isValidEmail {
+                    store.showToast("Informe um e-mail válido.")
+                    return
+                }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .loginPassword
+                }
+            }
+
+            Button {
+                store.emailText = ""
+                store.passwordText = ""
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    store.flowStep = .registerRole
+                }
+            } label: {
+                Text("Cadastre-se")
+                    .font(.el(14.5, weight: .medium))
+                    .foregroundColor(ELColors.ink)
+                    .underline()
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 18)
+            }
+        }
     }
 }
 
@@ -406,9 +458,8 @@ struct RegisterCPFStepView: View {
             .padding(.bottom, 16)
 
             PrimaryStepButton(title: "Continuar") {
-                let digits = store.cpfText.filter(\.isNumber)
-                if digits.count < 11 {
-                    store.showToast("Informe os 11 dígitos do CPF.")
+                if !store.isValidCPF(store.cpfText) {
+                    store.showToast("Informe um CPF real e válido.")
                     return
                 }
                 store.flowStep = (store.accountRole == .driver) ? .registerTransport : .registerPassword
@@ -754,7 +805,7 @@ struct RegisterPasswordStepView: View {
             )
             .padding(.bottom, 16)
 
-            PrimaryStepButton(title: "Enviar cadastro") {
+            PrimaryStepButton(title: "Concluir") {
                 if store.passwordText.count < 8 {
                     store.showToast("A senha precisa ter pelo menos 8 caracteres.")
                     return
@@ -778,80 +829,179 @@ struct RegisterPasswordStepView: View {
     }
 }
 
-// MARK: - Aceite os Termos e condições
+// MARK: - Aceite os Termos e condições (textos limpos sem quadrados + documentos jurídicos LGPD)
 struct AcceptTermsView: View {
     @EnvironmentObject var store: EntregasStore
+    @State private var activeLegalDoc: LegalDocType? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        ResponsiveStepContainer {
             TopBackPillButton {
                 store.flowStep = .registerPassword
             }
             .padding(.top, 20)
+            .padding(.bottom, 22)
 
-            Text("Aceite os Termos e condições e leia o Aviso de Privacidade da EntregaLeve")
-                .font(.el(24, weight: .bold))
+            Text("Termos de uso e\nPrivacidade")
+                .font(.el(28, weight: .bold))
+                .tracking(-0.5)
                 .foregroundColor(ELColors.ink)
+                .padding(.bottom, 12)
+
+            Text("Para utilizar o Entrega Leve, leia os documentos legais completos abaixo e confirme seu aceite conforme a LGPD (Lei nº 13.709/2018).")
+                .font(.el(15, weight: .regular))
+                .foregroundColor(ELColors.muted)
                 .lineSpacing(3)
+                .padding(.bottom, 22)
 
-            Text("Ao selecionar \"Concordo\" abaixo, declaro que li e concordo com os ")
-                .font(.el(15, weight: .regular))
-                .foregroundColor(ELColors.ink)
-            + Text("Termos de uso")
-                .font(.el(15, weight: .medium))
-                .foregroundColor(ELColors.graphite800)
-                .underline()
-            + Text(" e aceito o ")
-                .font(.el(15, weight: .regular))
-                .foregroundColor(ELColors.ink)
-            + Text("Aviso de Privacidade")
-                .font(.el(15, weight: .medium))
-                .foregroundColor(ELColors.graphite800)
-                .underline()
-            + Text(". Tenho 18 anos ou mais.")
-                .font(.el(15, weight: .regular))
-                .foregroundColor(ELColors.ink)
+            Button {
+                activeLegalDoc = .terms
+            } label: {
+                HStack {
+                    Text("Ler Termos de Uso completos")
+                        .font(.el(15.5, weight: .semibold))
+                        .foregroundColor(ELColors.ink)
+                        .underline()
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(ELColors.muted)
+                }
+                .padding(.vertical, 14)
+            }
 
-            Spacer()
+            Divider().background(ELColors.lineSoft)
 
+            Button {
+                activeLegalDoc = .privacy
+            } label: {
+                HStack {
+                    Text("Ler Aviso de Privacidade (LGPD)")
+                        .font(.el(15.5, weight: .semibold))
+                        .foregroundColor(ELColors.ink)
+                        .underline()
+                    Spacer()
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(ELColors.muted)
+                }
+                .padding(.vertical, 14)
+            }
+
+            Divider().background(ELColors.lineSoft)
+
+            // Aceite limpo sem quadrados ou retângulos pesados
             Button {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     store.agreedTerms.toggle()
                 }
             } label: {
-                HStack {
-                    Text("Concordo")
-                        .font(.el(16, weight: .medium))
+                HStack(spacing: 12) {
+                    Image(systemName: store.agreedTerms ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundColor(store.agreedTerms ? ELColors.graphite950 : ELColors.muted)
+
+                    Text("Declaro que li, tenho 18 anos ou mais e concordo com os Termos de Uso e o Aviso de Privacidade.")
+                        .font(.el(14.5, weight: .medium))
                         .foregroundColor(ELColors.ink)
-                    Spacer()
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 5)
-                            .fill(store.agreedTerms ? ELColors.graphite900 : Color.clear)
-                            .frame(width: 24, height: 24)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .stroke(store.agreedTerms ? ELColors.graphite900 : ELColors.muted, lineWidth: 2)
-                            )
-                        if store.agreedTerms {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 13, weight: .bold))
-                                .foregroundColor(.white)
-                        }
-                    }
+                        .multilineTextAlignment(.leading)
+                        .lineSpacing(2)
                 }
-                .padding(.horizontal, 20)
-                .frame(height: 68)
-                .background(ELColors.surfaceSoft)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(.vertical, 20)
             }
 
-            PrimaryStepButton(title: "Avançar", enabled: store.agreedTerms) {
+            PrimaryStepButton(title: "Continuar", enabled: store.agreedTerms) {
                 store.flowStep = .pushPermission
             }
-            .padding(.bottom, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
-        .padding(.horizontal, 24)
-        .background(ELColors.surface)
+        .sheet(item: $activeLegalDoc) { doc in
+            LegalDocumentSheetView(docType: doc)
+        }
+    }
+}
+
+enum LegalDocType: String, Identifiable {
+    case terms = "Termos de Uso"
+    case privacy = "Aviso de Privacidade"
+    var id: String { rawValue }
+}
+
+struct LegalDocumentSheetView: View {
+    let docType: LegalDocType
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(docType == .terms ? termsFullText : privacyFullText)
+                        .font(.el(14, weight: .regular))
+                        .foregroundColor(ELColors.ink)
+                        .lineSpacing(4)
+                }
+                .padding(22)
+            }
+            .background(ELColors.surface)
+            .navigationTitle(docType.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fechar") { dismiss() }
+                        .font(.el(15, weight: .semibold))
+                        .foregroundColor(ELColors.ink)
+                }
+            }
+        }
+    }
+
+    private var termsFullText: String {
+        """
+        TERMOS DE USO — PLATAFORMA ENTREGA LEVE
+
+        1. OBJETO E ACEITE
+        Estes Termos de Uso regulam o acesso e a utilização da plataforma tecnológica Entrega Leve ("Plataforma"), destinada à intermediação logística de entregas locais realizadas por entregadores parceiros (bicicleta ou motocicleta) entre estabelecimentos lojistas e usuários destinatários, em conformidade com o Marco Civil da Internet (Lei nº 12.965/2014), o Código Civil (Lei nº 10.406/2002) e o Código de Defesa do Consumidor (Lei nº 8.078/1990).
+
+        2. CADASTRO E ELEGIBILIDADE
+        2.1. O uso da Plataforma é permitido apenas a pessoas maiores de 18 (dezoito) anos com plena capacidade civil.
+        2.2. O usuário, lojista ou entregador obriga-se a fornecer dados verdadeiros, completos e atualizados, incluindo nome completo, Cadastro de Pessoas Físicas (CPF) válido e endereço de e-mail ativo.
+        2.3. Entregadores parceiros comprometem-se a manter em condições regulares seu veículo (bicicleta ou motocicleta), equipamentos de proteção individual e documentação exigida por lei.
+
+        3. FUNCIONAMENTO DAS ENTREGAS E CÓDIGO DE CONFIRMAÇÃO
+        3.1. O valor da entrega é calculado de forma transparente com base na distância percorrida, tempo estimado, modalidade escolhida (bicicleta ou motocicleta), preço médio observado de combustível e demanda regional.
+        3.2. Para segurança de todas as partes, cada entrega gera um código numérico único de 4 (quatro) dígitos, que deverá ser informado pelo recebedor ao entregador exclusivamente no ato do recebimento do pedido.
+
+        4. RESPONSABILIDADES E PROIBIÇÕES
+        4.1. É expressamente vedado o envio de materiais ilícitos, inflamáveis, armas, substâncias controladas sem autorização legal ou itens que violem a legislação brasileira vigente.
+        4.2. A Plataforma adota medidas técnicas de rastreamento, autenticação criptográfica e prevenção a fraudes, reservando-se o direito de suspender contas que violem estes Termos.
+
+        5. FORO E LEGISLAÇÃO APLICÁVEL
+        Estes Termos são regidos pelas leis da República Federativa do Brasil, ficando eleito o foro do domicílio do usuário consumidor ou da sede da operação para dirimir eventuais controvérsias.
+        """
+    }
+
+    private var privacyFullText: String {
+        """
+        AVISO DE PRIVACIDADE E PROTEÇÃO DE DADOS — LGPD (LEI Nº 13.709/2018)
+
+        1. CONTROLADOR E FINALIDADE
+        O Entrega Leve trata dados pessoais estritamente necessários para viabilizar o cadastro, a autenticação, o cálculo de rotas e a execução das entregas em tempo real, observando os princípios da finalidade, adequação, necessidade e transparência previstos na Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018).
+
+        2. DADOS COLETADOS
+        • Dados cadastrais: nome completo, CPF, e-mail e perfil de acesso (Usuário, Lojista ou Entregador).
+        • Dados de verificação (para Entregadores): tipo de transporte, foto facial e foto do veículo para segurança e prevenção à fraude.
+        • Dados de localização: coordenadas geográficas em uso para identificar o endereço de coleta/entrega e acompanhar o trajeto do entregador.
+
+        3. SEGURANÇA DA INFORMAÇÃO
+        Utilizamos criptografia em trânsito (HTTPS/TLS), hash seguro de senhas (bcrypt), controle de acesso por tokens JWT e isolamento em banco de dados para proteger suas informações contra acessos não autorizados, perda ou alteração indevida.
+
+        4. COMPARTILHAMENTO MÍNIMO
+        Os dados estritamente necessários à entrega (primeiro nome do recebedor, endereço de destino e status do código de confirmação) são compartilhados apenas entre as partes envolvidas na respectiva corrida e provedores essenciais de mapas e roteirização.
+
+        5. DIREITOS DO TITULAR (ART. 18 DA LGPD)
+        Você pode, a qualquer momento, solicitar a confirmação da existência de tratamento, o acesso aos seus dados, a correção de informações incompletas ou desatualizadas, a portabilidade ou a eliminação dos dados pessoais, bem como revogar consentimentos diretamente pelos canais de atendimento da Plataforma.
+        """
     }
 }
 
@@ -860,122 +1010,34 @@ struct PushPermissionView: View {
     @EnvironmentObject var store: EntregasStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        ResponsiveStepContainer {
             TopBackPillButton {
                 store.flowStep = .acceptTerms
             }
             .padding(.top, 20)
 
-            Spacer()
+            Spacer().frame(height: 28)
 
             NotificationMapIllustration()
                 .frame(maxWidth: .infinity)
-                .padding(.bottom, 10)
+                .padding(.bottom, 18)
 
-            Text("Acompanhe com facilidade com atualizações da entrega em tempo real")
-                .font(.el(23, weight: .semibold))
+            Text("Acompanhe com facilidade")
+                .font(.el(26, weight: .bold))
+                .tracking(-0.5)
                 .foregroundColor(ELColors.ink)
-                .lineSpacing(3)
+                .padding(.bottom, 8)
 
-            Text("Permita as notificações push da EntregaLeve para receber status da entrega, atualizações do entregador e ofertas promocionais.")
-                .font(.el(14, weight: .regular))
+            Text("Receba atualizações em tempo real do seu pedido, chegada do entregador e confirmação do código de entrega.")
+                .font(.el(15, weight: .regular))
                 .foregroundColor(ELColors.muted)
                 .lineSpacing(4)
+                .padding(.bottom, 28)
 
-            Spacer()
-
-            PrimaryStepButton(title: "Avançar") {
-                store.flowStep = .communityCode
+            PrimaryStepButton(title: "Continuar") {
+                store.flowStep = .welcomeSplash
             }
-            .padding(.bottom, 18)
-        }
-        .padding(.horizontal, 24)
-        .background(ELColors.surface)
-    }
-}
-
-// MARK: - Código da Comunidade EntregaLeve
-struct CommunityCodeView: View {
-    @EnvironmentObject var store: EntregasStore
-    var isModal: Bool = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                CommunityPeopleIllustration()
-                    .frame(height: 210)
-                    .frame(maxWidth: .infinity)
-                    .clipped()
-
-                Button {
-                    if isModal { dismiss() } else { store.flowStep = .welcomeSplash }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(ELColors.ink)
-                        .frame(width: 40, height: 40)
-                        .background(ELColors.surface.opacity(0.85))
-                        .clipShape(Circle())
-                }
-                .padding(.top, 16)
-                .padding(.leading, 16)
-            }
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Código da Comunidade EntregaLeve")
-                        .font(.el(15, weight: .semibold))
-                        .foregroundColor(ELColors.ink)
-                        .padding(.top, 20)
-
-                    Text("Segurança e respeito para todos")
-                        .font(.el(26, weight: .bold))
-                        .foregroundColor(ELColors.ink)
-
-                    Text("Junto com milhares de usuários e entregadores parceiros, nosso compromisso é:")
-                        .font(.el(15, weight: .regular))
-                        .foregroundColor(ELColors.muted)
-
-                    VStack(alignment: .leading, spacing: 14) {
-                        checkRow("Tratar todas as pessoas com gentileza e respeito")
-                        Divider().background(ELColors.lineSoft)
-                        checkRow("Contribuir com a segurança de todos")
-                        Divider().background(ELColors.lineSoft)
-                        checkRow("Cumprir a lei")
-                    }
-                    .padding(.vertical, 4)
-                }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
-            }
-
-            Button {
-                if isModal { dismiss() } else { store.flowStep = .welcomeSplash }
-            } label: {
-                Text("Entendi")
-                    .font(.el(16, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 54)
-                    .background(ELColors.graphite900)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 18)
-        }
-        .background(ELColors.surface)
-    }
-
-    private func checkRow(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: "checkmark")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(ELColors.ink)
-                .padding(.top, 2)
-            Text(text)
-                .font(.el(15, weight: .medium))
-                .foregroundColor(ELColors.ink)
+            .padding(.bottom, 24)
         }
     }
 }

@@ -313,73 +313,63 @@ struct TrianglePointer: Shape {
     }
 }
 
-// MARK: - Ilustração Notificações em Tempo Real (Tela 4 do modelo)
+// MARK: - Ilustração Notificações em Tempo Real (Estilo limpo P&B com radar e rota)
 struct NotificationMapIllustration: View {
+    @State private var pulse = false
+
     var body: some View {
         ZStack {
+            // Anéis de radar limpos sem caixas pesadas
             Circle()
-                .fill(ELColors.surfaceActive)
-                .frame(width: 168, height: 168)
+                .stroke(ELColors.lineSoft, lineWidth: 1.5)
+                .frame(width: 176, height: 176)
+                .scaleEffect(pulse ? 1.08 : 0.94)
+                .animation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true), value: pulse)
 
-            // Smartphone
-            RoundedRectangle(cornerRadius: 18)
-                .fill(ELColors.graphite950)
-                .frame(width: 102, height: 158)
-                .overlay(
-                    VStack(spacing: 0) {
-                        Capsule()
-                            .fill(ELColors.graphite800)
-                            .frame(width: 28, height: 4)
-                            .padding(.top, 8)
-                        Spacer()
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(ELColors.canvas)
-                            .frame(width: 86, height: 118)
-                            .overlay(
-                                ZStack {
-                                    // Grade de mapa
-                                    Path { p in
-                                        p.move(to: CGPoint(x: 0, y: 38))
-                                        p.addLine(to: CGPoint(x: 86, y: 28))
-                                        p.move(to: CGPoint(x: 0, y: 78))
-                                        p.addLine(to: CGPoint(x: 86, y: 68))
-                                        p.move(to: CGPoint(x: 34, y: 0))
-                                        p.addLine(to: CGPoint(x: 42, y: 118))
-                                    }
-                                    .stroke(ELColors.line, lineWidth: 3)
+            Circle()
+                .fill(ELColors.canvas)
+                .frame(width: 144, height: 144)
 
-                                    Image(systemName: "mappin.circle.fill")
-                                        .font(.system(size: 32))
-                                        .foregroundColor(ELColors.graphite900)
-                                        .offset(x: -16, y: -12)
-                                }
-                            )
-                        Spacer()
-                        Circle()
-                            .fill(ELColors.graphite800)
-                            .frame(width: 8, height: 8)
-                            .padding(.bottom, 6)
-                    }
-                )
-
-            // Balão de notificação flutuante
-            HStack(spacing: 8) {
-                Image(systemName: "bell.fill")
-                    .font(.system(size: 16))
-                    .foregroundColor(ELColors.canvas)
-                VStack(alignment: .leading, spacing: 4) {
-                    Capsule().fill(ELColors.canvas).frame(width: 44, height: 4)
-                    Capsule().fill(ELColors.mutedLight).frame(width: 28, height: 4)
-                }
+            // Rota curva dentro do círculo
+            Path { p in
+                p.move(to: CGPoint(x: 36, y: 102))
+                p.addQuadCurve(to: CGPoint(x: 112, y: 46), control: CGPoint(x: 72, y: 54))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(ELColors.graphite950)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .shadow(color: ELColors.graphite950.opacity(0.22), radius: 8, y: 4)
-            .offset(x: 40, y: -6)
+            .stroke(ELColors.graphite800, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 5]))
+            .frame(width: 144, height: 144)
+
+            // Ponto de partida
+            Circle()
+                .fill(ELColors.surface)
+                .frame(width: 14, height: 14)
+                .overlay(Circle().stroke(ELColors.graphite950, lineWidth: 2.5))
+                .offset(x: -36, y: 30)
+
+            // Ícone central de sino com badge ativo
+            ZStack(alignment: .topTrailing) {
+                Circle()
+                    .fill(ELColors.graphite950)
+                    .frame(width: 64, height: 64)
+                    .shadow(color: ELColors.graphite950.opacity(0.16), radius: 10, y: 4)
+
+                Image(systemName: "bell.badge.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 64, height: 64)
+            }
+
+            // Ícone de bicicleta na rota
+            Image(systemName: "bicycle")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(ELColors.ink)
+                .padding(7)
+                .background(ELColors.surface)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(ELColors.line, lineWidth: 1.2))
+                .offset(x: 42, y: -32)
         }
         .frame(height: 185)
+        .onAppear { pulse = true }
     }
 }
 

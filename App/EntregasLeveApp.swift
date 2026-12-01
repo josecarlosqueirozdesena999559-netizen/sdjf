@@ -11,6 +11,8 @@ struct EntregaLeveApp: App {
 
                 Group {
                     switch store.flowStep {
+                    case .welcomeLanding:
+                        WelcomeLandingView()
                     case .loginEmail:
                         LoginEmailStepView()
                     case .loginPassword:
@@ -33,8 +35,6 @@ struct EntregaLeveApp: App {
                         AcceptTermsView()
                     case .pushPermission:
                         PushPermissionView()
-                    case .communityCode:
-                        CommunityCodeView()
                     case .welcomeSplash:
                         WelcomeSplashView()
                     case .main:
@@ -45,18 +45,20 @@ struct EntregaLeveApp: App {
 
                 if let msg = store.toastMessage {
                     HStack(spacing: 8) {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: "info.circle.fill")
                             .foregroundColor(ELColors.canvas)
                         Text(msg)
-                            .font(.el(13, weight: .medium))
+                            .font(.el(13.5, weight: .semibold))
                             .foregroundColor(.white)
+                            .multilineTextAlignment(.center)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 11)
                     .background(ELColors.graphite950)
                     .clipShape(Capsule())
-                    .shadow(color: ELColors.graphite950.opacity(0.25), radius: 10, y: 4)
-                    .padding(.top, 56)
+                    .shadow(color: ELColors.graphite950.opacity(0.28), radius: 12, y: 4)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(999)
                 }

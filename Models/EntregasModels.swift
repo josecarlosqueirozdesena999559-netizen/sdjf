@@ -2,6 +2,7 @@ import Foundation
 import CoreLocation
 
 enum AppFlowStep: Equatable {
+    case welcomeLanding
     case loginEmail
     case loginPassword
     case registerRole
@@ -13,7 +14,6 @@ enum AppFlowStep: Equatable {
     case registerPassword
     case acceptTerms
     case pushPermission
-    case communityCode
     case welcomeSplash
     case main
 }

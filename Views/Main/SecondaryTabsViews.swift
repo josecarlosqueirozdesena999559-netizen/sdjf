@@ -195,8 +195,8 @@ struct AccountProfileView: View {
                         .padding(.vertical, 15)
                     }
                     Divider().background(ELColors.lineSoft)
-                    accountRow(icon: "shield.checkmark", title: "Código da Comunidade EntregaLeve") {
-                        store.showCommunityModal = true
+                    accountRow(icon: "doc.text", title: "Termos de Uso e Privacidade") {
+                        store.showToast("Consulte os termos legais atualizados no app.")
                     }
                     Divider().background(ELColors.lineSoft)
                     accountRow(icon: "bell", title: "Caixa de entrada") {

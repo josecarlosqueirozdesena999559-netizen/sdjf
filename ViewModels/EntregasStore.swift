@@ -5,7 +5,7 @@ import CoreLocation
 
 @MainActor
 final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var flowStep: AppFlowStep = .loginEmail
+    @Published var flowStep: AppFlowStep = .welcomeLanding
     @Published var selectedTab: MainTab = .home
 
     // Autenticação apenas por e-mail + senha
@@ -428,6 +428,22 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
             out.append(ch)
         }
         return out
+    }
+
+    func isValidCPF(_ raw: String) -> Bool {
+        let digits = raw.filter(\.isNumber).compactMap { Int(String($0)) }
+        guard digits.count == 11 else { return false }
+        if Set(digits).count == 1 { return false }
+
+        let sum1 = (0..<9).reduce(0) { $0 + digits[$1] * (10 - $1) }
+        let rem1 = (sum1 * 10) % 11
+        let d1 = rem1 == 10 ? 0 : rem1
+        guard d1 == digits[9] else { return false }
+
+        let sum2 = (0..<10).reduce(0) { $0 + digits[$1] * (11 - $1) }
+        let rem2 = (sum2 * 10) % 11
+        let d2 = rem2 == 10 ? 0 : rem2
+        return d2 == digits[10]
     }
 
     func selectPartnerStoreAndOrder(_ partner: PartnerStore) {

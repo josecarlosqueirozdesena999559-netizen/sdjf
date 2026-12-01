@@ -34,10 +34,6 @@ struct MainTabContainerView: View {
             QuoteMapScreen()
                 .environmentObject(store)
         }
-        .sheet(isPresented: $store.showCommunityModal) {
-            CommunityCodeView(isModal: true)
-                .environmentObject(store)
-        }
         .sheet(isPresented: $store.showInboxSheet) {
             InboxNotificationsSheet()
                 .environmentObject(store)

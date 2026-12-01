@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS orders (
   fuel_price_used NUMERIC(6,2) NOT NULL,
   price_brl NUMERIC(8,2) NOT NULL,
   payment_method VARCHAR(40) NOT NULL DEFAULT 'Apple Pay',
+  confirmation_code VARCHAR(6) NOT NULL DEFAULT '4829',
   status VARCHAR(30) NOT NULL DEFAULT 'searching',
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
