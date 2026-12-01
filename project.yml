@@ -23,8 +23,9 @@ targets:
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: "EntregaLeve"
-        CFBundleName: "EntregaLeve"
+        CFBundleDisplayName: "GIRO"
+        CFBundleName: "GIRO"
+        MAPBOX_ACCESS_TOKEN: "$(MAPBOX_ACCESS_TOKEN)"
         CFBundleDevelopmentRegion: "pt-BR"
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
