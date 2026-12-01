@@ -102,13 +102,10 @@ struct LoginEmailStepView: View {
                     .clipped()
 
                 VStack(alignment: .leading, spacing: 0) {
-                    EntregaLeveWordmark(logoSize: 34, fontSize: 18)
-                        .padding(.top, 22)
-                        .padding(.bottom, 18)
-
                     Text("Qual é o seu e-mail?")
                         .font(.el(28, weight: .bold))
                         .foregroundColor(ELColors.ink)
+                        .padding(.top, 24)
 
                     Text("Use os dados da sua conta.")
                         .font(.el(15, weight: .regular))
@@ -1011,7 +1008,7 @@ struct WelcomeSplashView: View {
         VStack(spacing: 0) {
             HStack {
                 HStack(spacing: 6) {
-                    Circle().fill(ELColors.graphite800).frame(width: 10, height: 10)
+                    Circle().fill(ELColors.graphite900).frame(width: 10, height: 10)
                     Text("Localização atual")
                         .font(.el(14, weight: .medium))
                         .foregroundColor(ELColors.ink)
@@ -1025,16 +1022,6 @@ struct WelcomeSplashView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 14)
-
-            HStack(spacing: 10) {
-                EntregaLeveLogoMark(size: 34)
-                Text("EntregaLeve")
-                    .font(.el(17, weight: .bold))
-                    .foregroundColor(ELColors.ink)
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
 
             Divider().background(ELColors.lineSoft).padding(.top, 10)
             Spacer()

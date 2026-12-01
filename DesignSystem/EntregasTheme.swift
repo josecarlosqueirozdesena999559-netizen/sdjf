@@ -1,29 +1,29 @@
 import SwiftUI
 
-// MARK: - Paleta SISTE-Claro aplicada ao EntregaLeve
+// MARK: - Paleta Limpa Preto & Branco (inspirada no SISTE-Claro)
 enum ELColors {
-    static let graphite950 = Color(hex: "#252C30")
-    static let graphite900 = Color(hex: "#30383D")
-    static let graphite850 = Color(hex: "#394247")
-    static let graphite800 = Color(hex: "#424C52")
+    static let graphite950 = Color(hex: "#000000")
+    static let graphite900 = Color(hex: "#111111")
+    static let graphite850 = Color(hex: "#252C30")
+    static let graphite800 = Color(hex: "#394247")
 
-    static let ink          = Color(hex: "#293944")
-    static let muted        = Color(hex: "#68757B")
-    static let mutedLight   = Color(hex: "#879298")
+    static let ink          = Color(hex: "#111111")
+    static let muted        = Color(hex: "#5F6B72")
+    static let mutedLight   = Color(hex: "#8A949A")
 
     static let line         = Color(hex: "#D6DCDE")
     static let lineSoft     = Color(hex: "#E7EBEC")
 
     static let canvas       = Color(hex: "#F4F6F6")
     static let surface      = Color.white
-    static let surfaceSoft  = Color(hex: "#EEF1F1")
-    static let surfaceActive = Color(hex: "#E1E6E7")
+    static let surfaceSoft  = Color(hex: "#F2F4F5")
+    static let surfaceActive = Color(hex: "#E5E8EA")
 
-    static let accent       = graphite800
-    static let accentDark   = graphite900
-    static let accentSoft   = Color(hex: "#E9EDEF")
-    static let danger       = Color(hex: "#A54D4D")
-    static let success      = Color(hex: "#2E6F5E")
+    static let accent       = graphite900
+    static let accentDark   = graphite950
+    static let accentSoft   = Color(hex: "#EEF1F1")
+    static let danger       = Color(hex: "#111111")
+    static let success      = Color(hex: "#111111")
 }
 
 extension Color {
@@ -183,14 +183,14 @@ struct DeliveryRouteHeroIllustration: View {
                     VStack(spacing: 0) {
                         ZStack {
                             Circle()
-                                .fill(ELColors.danger)
+                                .fill(ELColors.graphite950)
                                 .frame(width: 28, height: 28)
                             Circle()
                                 .fill(Color.white)
                                 .frame(width: 10, height: 10)
                         }
                         TrianglePointer()
-                            .fill(ELColors.danger)
+                            .fill(ELColors.graphite950)
                             .frame(width: 14, height: 10)
                             .offset(y: -3)
                     }
