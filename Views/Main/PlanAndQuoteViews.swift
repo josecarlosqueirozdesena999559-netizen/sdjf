@@ -315,6 +315,19 @@ struct QuoteMapScreen: View {
         .onAppear {
             resetCamera()
         }
+        .onChange(of: store.trackingStage) { _, newStage in
+            if newStage == .searchingDriver {
+                // Zoom suave automático no mapa enquanto procura entregador (estilo Uber)
+                withAnimation(.easeInOut(duration: 0.9)) {
+                    cameraPosition = .region(
+                        MKCoordinateRegion(
+                            center: store.originCoordinate,
+                            span: MKCoordinateSpan(latitudeDelta: 0.015, longitudeDelta: 0.015)
+                        )
+                    )
+                }
+            }
+        }
         .onChange(of: store.driverProgress) { _, _ in
             if store.trackingStage == .driverAssigned || store.trackingStage == .onTheWay {
                 let center = store.currentDriverCoordinate
@@ -485,7 +498,7 @@ struct QuoteMapScreen: View {
         .shadow(color: ELColors.graphite950.opacity(0.16), radius: 18, y: -4)
     }
 
-    // Estágio 2: Carregamento "Procurando entregadores..."
+    // Estágio 2: Carregamento estilo Uber real ("Procurando motoristas..." com linhas passando na tela + zoom)
     private var searchingDriverBottomSheet: some View {
         VStack(spacing: 16) {
             Capsule()
@@ -493,38 +506,37 @@ struct QuoteMapScreen: View {
                 .frame(width: 42, height: 4)
                 .padding(.top, 10)
 
+            // Linhas passando na tela (estilo Uber real)
+            UberSweepingLinesLoader()
+                .padding(.horizontal, 18)
+
             ZStack {
                 Circle()
                     .stroke(ELColors.line, lineWidth: 2)
-                    .frame(width: 82, height: 82)
-                    .scaleEffect(searchPulse ? 1.25 : 0.85)
-                    .opacity(searchPulse ? 0.15 : 0.7)
-                    .animation(.easeOut(duration: 1.1).repeatForever(autoreverses: false), value: searchPulse)
+                    .frame(width: 78, height: 78)
+                    .scaleEffect(searchPulse ? 1.32 : 0.85)
+                    .opacity(searchPulse ? 0.1 : 0.75)
+                    .animation(.easeOut(duration: 1.0).repeatForever(autoreverses: false), value: searchPulse)
 
                 Circle()
                     .fill(ELColors.graphite950)
-                    .frame(width: 56, height: 56)
+                    .frame(width: 54, height: 54)
 
                 Image(systemName: store.selectedTransportChoice.icon)
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundColor(.white)
             }
-            .padding(.top, 8)
             .onAppear { searchPulse = true }
 
-            Text("Procurando entregadores...")
+            Text("Procurando motoristas...")
                 .font(.el(19, weight: .bold))
                 .foregroundColor(ELColors.ink)
 
-            Text("Conectando você ao entregador de \(store.selectedTransportChoice.rawValue.lowercased()) mais próximo · \(store.selectedTier.formattedKm)")
+            Text("Buscando \(store.selectedTransportChoice.rawValue.lowercased()) mais econômico na sua região · \(store.selectedTier.formattedKm)")
                 .font(.el(13.5, weight: .regular))
                 .foregroundColor(ELColors.muted)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
-
-            ProgressView()
-                .tint(ELColors.graphite900)
-                .padding(.vertical, 4)
 
             Button {
                 store.cancelSearchingDriver()
@@ -697,5 +709,39 @@ struct QuoteMapScreen: View {
         .background(ELColors.surface)
         .clipShape(RoundedRectangle(cornerRadius: 22))
         .shadow(color: ELColors.graphite950.opacity(0.16), radius: 18, y: -4)
+    }
+}
+
+// MARK: - Linhas animadas passando na tela (estilo Uber real)
+private struct UberSweepingLinesLoader: View {
+    @State private var sweep = false
+
+    var body: some View {
+        VStack(spacing: 5) {
+            sweepingBar(duration: 1.15, height: 3.5)
+            sweepingBar(duration: 1.55, height: 2.5)
+        }
+        .onAppear {
+            sweep = true
+        }
+    }
+
+    private func sweepingBar(duration: Double, height: CGFloat) -> some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(ELColors.surfaceActive)
+                    .frame(height: height)
+
+                Capsule()
+                    .fill(ELColors.graphite950)
+                    .frame(width: w * 0.36, height: height)
+                    .offset(x: sweep ? w : -w * 0.4)
+                    .animation(.easeInOut(duration: duration).repeatForever(autoreverses: false), value: sweep)
+            }
+        }
+        .frame(height: height)
+        .clipped()
     }
 }

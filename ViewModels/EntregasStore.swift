@@ -7,6 +7,7 @@ import CoreLocation
 final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var flowStep: AppFlowStep = .loginEmail
     @Published var selectedTab: MainTab = .home
+    @Published var homeTopMode: HomeTopMode = .merchants
 
     // Autenticação apenas por e-mail + senha
     @Published var emailText: String = ""
@@ -91,6 +92,22 @@ final class EntregasStore: NSObject, ObservableObject, CLLocationManagerDelegate
             etaText: "18 min",
             icon: "pawprint.fill",
             coordinate: CLLocationCoordinate2D(latitude: -3.7685, longitude: -38.4840)
+        ),
+        PartnerStore(
+            name: "Lanchonete Centro",
+            category: "Lanches",
+            address: "Rua do Comércio, 88",
+            etaText: "14 min",
+            icon: "fork.knife",
+            coordinate: CLLocationCoordinate2D(latitude: -3.7710, longitude: -38.4860)
+        ),
+        PartnerStore(
+            name: "Papelaria Express",
+            category: "Papelaria",
+            address: "Av. Central, 305",
+            etaText: "16 min",
+            icon: "doc.text",
+            coordinate: CLLocationCoordinate2D(latitude: -3.7755, longitude: -38.4895)
         )
     ]
 

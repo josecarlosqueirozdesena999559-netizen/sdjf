@@ -409,61 +409,6 @@ struct RegisterCPFStepView: View {
                     store.showToast("Informe os 11 dígitos do CPF.")
                     return
                 }
-                store.flowStep = .registerEmail
-            }
-
-            Button { store.flowStep = .loginEmail } label: {
-                Text("Já tem conta? Entrar")
-                    .font(.el(14.5, weight: .medium))
-                    .foregroundColor(ELColors.ink)
-                    .underline()
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 18)
-            }
-
-            Spacer()
-        }
-        .padding(.horizontal, 24)
-        .background(ELColors.surface)
-    }
-}
-
-// MARK: - Cadastro Passo 4: Como podemos falar com você? (E-mail)
-struct RegisterEmailStepView: View {
-    @EnvironmentObject var store: EntregasStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            TopBackPillButton {
-                store.flowStep = .registerCPF
-            }
-            .padding(.top, 20)
-            .padding(.bottom, 24)
-
-            Text("Como podemos falar com\nvocê?")
-                .font(.el(28, weight: .bold))
-                .foregroundColor(ELColors.ink)
-
-            Text("Informe seu e-mail.")
-                .font(.el(15, weight: .regular))
-                .foregroundColor(ELColors.muted)
-                .padding(.top, 6)
-                .padding(.bottom, 22)
-
-            StepInputBox(
-                label: "E-mail",
-                placeholder: "nome@exemplo.com",
-                text: $store.emailText,
-                keyboard: .emailAddress
-            )
-            .padding(.bottom, 16)
-
-            PrimaryStepButton(title: "Continuar") {
-                let trimmed = store.emailText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.contains("@") || !trimmed.contains(".") {
-                    store.showToast("Informe um e-mail válido.")
-                    return
-                }
                 store.flowStep = (store.accountRole == .driver) ? .registerTransport : .registerPassword
             }
 
@@ -483,14 +428,14 @@ struct RegisterEmailStepView: View {
     }
 }
 
-// MARK: - Cadastro Passo 5 (Entregador): Qual é o tipo de transporte?
+// MARK: - Cadastro Passo 4 (Entregador): Qual é o tipo de transporte?
 struct RegisterTransportStepView: View {
     @EnvironmentObject var store: EntregasStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TopBackPillButton {
-                store.flowStep = .registerEmail
+                store.flowStep = .registerCPF
             }
             .padding(.top, 20)
             .padding(.bottom, 24)
@@ -784,7 +729,7 @@ struct RegisterPasswordStepView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             TopBackPillButton {
-                store.flowStep = (store.accountRole == .driver) ? .registerTransportPhoto : .registerEmail
+                store.flowStep = (store.accountRole == .driver) ? .registerTransportPhoto : .registerCPF
             }
             .padding(.top, 20)
             .padding(.bottom, 24)

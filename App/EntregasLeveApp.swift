@@ -21,8 +21,6 @@ struct EntregaLeveApp: App {
                         RegisterNameStepView()
                     case .registerCPF:
                         RegisterCPFStepView()
-                    case .registerEmail:
-                        RegisterEmailStepView()
                     case .registerTransport:
                         RegisterTransportStepView()
                     case .registerFacialPhoto:

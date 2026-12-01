@@ -7,7 +7,6 @@ enum AppFlowStep: Equatable {
     case registerRole
     case registerName
     case registerCPF
-    case registerEmail
     case registerTransport
     case registerFacialPhoto
     case registerTransportPhoto
@@ -17,6 +16,18 @@ enum AppFlowStep: Equatable {
     case communityCode
     case welcomeSplash
     case main
+}
+
+enum HomeTopMode: String, CaseIterable {
+    case merchants = "Lojistas"
+    case drivers = "Motoristas"
+
+    var icon: String {
+        switch self {
+        case .merchants: return "storefront"
+        case .drivers: return "bicycle"
+        }
+    }
 }
 
 enum AccountRole: String, CaseIterable {
