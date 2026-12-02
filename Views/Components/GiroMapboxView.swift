@@ -15,6 +15,8 @@ enum GiroMapboxConfig {
 // MARK: - Native SwiftUI Mapbox 3D View
 struct GiroMapboxView: UIViewRepresentable {
     var coordinate: CLLocationCoordinate2D?
+    var destinationCoordinate: CLLocationCoordinate2D? = nil
+    var destinationQuery: String? = nil
     var interactive: Bool = false
     var showOriginMarker: Bool = true
     var animateInitialZoom: Bool = true
@@ -38,6 +40,8 @@ struct GiroMapboxView: UIViewRepresentable {
         let initial = coordinate ?? GiroMapboxConfig.defaultCoordinate
         context.coordinator.lastCoordinate = initial
         context.coordinator.lastSearching = isSearching
+        context.coordinator.lastDestinationCoordinate = destinationCoordinate
+        context.coordinator.lastDestinationQuery = destinationQuery
         webView.loadHTMLString(
             Self.buildHTML(
                 lat: initial.latitude,
@@ -58,20 +62,69 @@ struct GiroMapboxView: UIViewRepresentable {
             webView.evaluateJavaScript(jsSearch, completionHandler: nil)
         }
 
-        guard let target = coordinate else { return }
-        if let last = context.coordinator.lastCoordinate,
-           abs(last.latitude - target.latitude) < 0.0001,
-           abs(last.longitude - target.longitude) < 0.0001 {
-            return
+        if let target = coordinate {
+            let moved: Bool
+            if let last = context.coordinator.lastCoordinate {
+                moved = abs(last.latitude - target.latitude) >= 0.0001 ||
+                        abs(last.longitude - target.longitude) >= 0.0001
+            } else {
+                moved = true
+            }
+            if moved {
+                context.coordinator.lastCoordinate = target
+                let js = "window.giroFlyTo && window.giroFlyTo(\(target.longitude), \(target.latitude));"
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            }
         }
-        context.coordinator.lastCoordinate = target
-        let js = "window.giroFlyTo && window.giroFlyTo(\(target.longitude), \(target.latitude));"
-        webView.evaluateJavaScript(js, completionHandler: nil)
+
+        // Route updates (direct coordinates OR geocoded street address)
+        let destChanged = !Self.coordsEqual(context.coordinator.lastDestinationCoordinate, destinationCoordinate)
+        let cleanQuery = destinationQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let lastQuery = context.coordinator.lastDestinationQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let queryChanged = cleanQuery != lastQuery
+
+        if destChanged || queryChanged {
+            context.coordinator.lastDestinationCoordinate = destinationCoordinate
+            context.coordinator.lastDestinationQuery = cleanQuery
+
+            if let dest = destinationCoordinate {
+                let js = "window.giroSetRoute && window.giroSetRoute(\(dest.longitude), \(dest.latitude));"
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            } else if !cleanQuery.isEmpty, let escaped = Self.jsonStringLiteral(cleanQuery) {
+                let js = "window.giroSetRouteByQuery && window.giroSetRouteByQuery(\(escaped));"
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            } else {
+                let js = "window.giroClearRoute && window.giroClearRoute();"
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            }
+        }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastCoordinate: CLLocationCoordinate2D?
+        var lastDestinationCoordinate: CLLocationCoordinate2D?
+        var lastDestinationQuery: String?
         var lastSearching: Bool = false
+    }
+
+    private static func coordsEqual(_ lhs: CLLocationCoordinate2D?, _ rhs: CLLocationCoordinate2D?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return true
+        case let (a?, b?):
+            return abs(a.latitude - b.latitude) < 0.0001 && abs(a.longitude - b.longitude) < 0.0001
+        default:
+            return false
+        }
+    }
+
+    private static func jsonStringLiteral(_ value: String) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
+              let raw = String(data: data, encoding: .utf8),
+              raw.count >= 2 else {
+            return nil
+        }
+        return String(raw.dropFirst().dropLast())
     }
 
     private static func buildHTML(
@@ -190,7 +243,233 @@ struct GiroMapboxView: UIViewRepresentable {
                   .addTo(map);
               }
 
+              let mapLoaded = false;
+              let currentCenter = [\(lng), \(lat)];
+              let destMarker = null;
+              let radarMarker = null;
+              let searchZoomTimer = null;
+              let zoomWide = false;
+              let routeAnimFrame = null;
+              let activeRouteMetrics = null;
+              let queryDebounceTimer = null;
+              let pendingDestCoords = null;
+
+              function registerRouteArrowIcon() {
+                if (map.hasImage("giro-route-arrow")) return;
+                const size = 64;
+                const canvas = document.createElement("canvas");
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext("2d");
+
+                ctx.beginPath();
+                ctx.moveTo(32, 10);
+                ctx.lineTo(50, 48);
+                ctx.lineTo(32, 39);
+                ctx.lineTo(14, 48);
+                ctx.closePath();
+
+                ctx.lineJoin = "round";
+                ctx.strokeStyle = "#080A08";
+                ctx.lineWidth = 7;
+                ctx.stroke();
+
+                ctx.fillStyle = "#FFFFFF";
+                ctx.fill();
+
+                const imgData = ctx.getImageData(0, 0, size, size);
+                map.addImage("giro-route-arrow", imgData, { pixelRatio: 2 });
+              }
+
+              function haversineKm(a, b) {
+                const R = 6371;
+                const toRad = d => (d * Math.PI) / 180;
+                const dLat = toRad(b[1] - a[1]);
+                const dLng = toRad(b[0] - a[0]);
+                const s = Math.sin(dLat / 2) ** 2 +
+                  Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLng / 2) ** 2;
+                return R * 2 * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+              }
+
+              function compassBearing(a, b) {
+                const toRad = d => (d * Math.PI) / 180;
+                const dLng = toRad(b[0] - a[0]);
+                const y = Math.sin(dLng) * Math.cos(toRad(b[1]));
+                const x = Math.cos(toRad(a[1])) * Math.sin(toRad(b[1])) -
+                  Math.sin(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.cos(dLng);
+                return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+              }
+
+              function buildRouteMetrics(coords) {
+                const segments = [];
+                let total = 0;
+                for (let i = 0; i < coords.length - 1; i++) {
+                  const a = coords[i];
+                  const b = coords[i + 1];
+                  const len = haversineKm(a, b);
+                  if (len <= 0) continue;
+                  segments.push({ a, b, start: total, end: total + len, len, bearing: compassBearing(a, b) });
+                  total += len;
+                }
+                return { segments, total };
+              }
+
+              function sampleRouteAt(metrics, fraction) {
+                const target = Math.max(0, Math.min(1, fraction)) * metrics.total;
+                for (let i = 0; i < metrics.segments.length; i++) {
+                  const seg = metrics.segments[i];
+                  if (target <= seg.end || i === metrics.segments.length - 1) {
+                    const t = seg.len > 0 ? Math.max(0, Math.min(1, (target - seg.start) / seg.len)) : 0;
+                    return {
+                      coord: [
+                        seg.a[0] + (seg.b[0] - seg.a[0]) * t,
+                        seg.a[1] + (seg.b[1] - seg.a[1]) * t
+                      ],
+                      bearing: seg.bearing
+                    };
+                  }
+                }
+                return null;
+              }
+
+              function stopRouteArrowAnimation() {
+                if (routeAnimFrame) {
+                  cancelAnimationFrame(routeAnimFrame);
+                  routeAnimFrame = null;
+                }
+                activeRouteMetrics = null;
+                if (mapLoaded && map.getSource("giro-route-arrows")) {
+                  map.getSource("giro-route-arrows").setData({ type: "FeatureCollection", features: [] });
+                }
+              }
+
+              function startRouteArrowAnimation(coords) {
+                stopRouteArrowAnimation();
+                if (!coords || coords.length < 2) return;
+                activeRouteMetrics = buildRouteMetrics(coords);
+                if (!activeRouteMetrics.total || !activeRouteMetrics.segments.length) return;
+
+                const dist = activeRouteMetrics.total;
+                const arrowCount = dist > 6 ? 10 : Math.max(6, Math.min(12, Math.round(dist * 7)));
+                const cycleMs = Math.min(7200, Math.max(2600, Math.round(dist * 1700)));
+                let startTime = null;
+
+                function tick(now) {
+                  if (!activeRouteMetrics || !mapLoaded) return;
+                  if (!startTime) startTime = now;
+                  const progress = ((now - startTime) % cycleMs) / cycleMs;
+
+                  const features = [];
+                  for (let i = 0; i < arrowCount; i++) {
+                    const f = (progress + i / arrowCount) % 1;
+                    const edgeFade = Math.min(1, f * 10, (1 - f) * 10);
+                    const sample = sampleRouteAt(activeRouteMetrics, f);
+                    if (sample) {
+                      features.push({
+                        type: "Feature",
+                        geometry: { type: "Point", coordinates: sample.coord },
+                        properties: { bearing: sample.bearing, opacity: Number((edgeFade * 0.96).toFixed(2)) }
+                      });
+                    }
+                  }
+                  const src = map.getSource("giro-route-arrows");
+                  if (src) src.setData({ type: "FeatureCollection", features });
+                  routeAnimFrame = requestAnimationFrame(tick);
+                }
+                routeAnimFrame = requestAnimationFrame(tick);
+              }
+
+              async function fetchRouteCoords(origin, dest) {
+                for (const profile of ["cycling", "driving"]) {
+                  try {
+                    const url = "https://api.mapbox.com/directions/v5/mapbox/" + profile + "/" +
+                      origin[0] + "," + origin[1] + ";" + dest[0] + "," + dest[1] +
+                      "?geometries=geojson&overview=full&access_token=" + encodeURIComponent(token);
+                    const res = await fetch(url);
+                    if (!res.ok) continue;
+                    const data = await res.json();
+                    const coords = data.routes && data.routes[0] && data.routes[0].geometry && data.routes[0].geometry.coordinates;
+                    if (coords && coords.length >= 2) return [origin, ...coords, dest];
+                  } catch {}
+                }
+                return [origin, dest];
+              }
+
+              async function drawRouteTo(destCoords) {
+                if (!mapLoaded) {
+                  pendingDestCoords = destCoords;
+                  return;
+                }
+                if (destMarker) destMarker.remove();
+                const dEl = document.createElement("div");
+                dEl.innerHTML = '<svg width="28" height="36" viewBox="0 0 28 36" fill="none"><line x1="14" y1="22" x2="14" y2="34" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/><circle cx="14" cy="13" r="10" fill="#080A08" stroke="#FFFFFF" stroke-width="2.6"/><rect x="10.5" y="9.5" width="7" height="7" rx="1.5" fill="#A8F22A"/></svg>';
+                destMarker = new mapboxgl.Marker({ element: dEl, anchor: "bottom" })
+                  .setLngLat(destCoords)
+                  .addTo(map);
+
+                const fullCoords = await fetchRouteCoords(currentCenter, destCoords);
+                const routeSrc = map.getSource("giro-route");
+                if (routeSrc) {
+                  routeSrc.setData({
+                    type: "Feature",
+                    geometry: { type: "LineString", coordinates: fullCoords }
+                  });
+                }
+                startRouteArrowAnimation(fullCoords);
+
+                const bounds = new mapboxgl.LngLatBounds();
+                fullCoords.forEach(c => bounds.extend(c));
+                map.fitBounds(bounds, {
+                  padding: { top: 80, bottom: 260, left: 44, right: 44 },
+                  maxZoom: 16.8,
+                  pitch: 52,
+                  bearing: -12,
+                  duration: 1100
+                });
+              }
+
+              window.giroClearRoute = function() {
+                pendingDestCoords = null;
+                if (queryDebounceTimer) {
+                  clearTimeout(queryDebounceTimer);
+                  queryDebounceTimer = null;
+                }
+                stopRouteArrowAnimation();
+                if (destMarker) {
+                  destMarker.remove();
+                  destMarker = null;
+                }
+                if (mapLoaded && map.getSource("giro-route")) {
+                  map.getSource("giro-route").setData({ type: "FeatureCollection", features: [] });
+                }
+              };
+
+              window.giroSetRoute = function(destLng, destLat) {
+                drawRouteTo([destLng, destLat]);
+              };
+
+              window.giroSetRouteByQuery = function(query) {
+                if (queryDebounceTimer) clearTimeout(queryDebounceTimer);
+                queryDebounceTimer = setTimeout(async () => {
+                  try {
+                    const url = "https://api.mapbox.com/geocoding/v5/mapbox.places/" +
+                      encodeURIComponent(query) +
+                      ".json?access_token=" + encodeURIComponent(token) +
+                      "&country=BR&language=pt-BR&limit=1&proximity=" +
+                      currentCenter[0] + "," + currentCenter[1];
+                    const res = await fetch(url);
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const center = data.features && data.features[0] && data.features[0].center;
+                    if (center && center.length === 2) {
+                      drawRouteTo(center);
+                    }
+                  } catch {}
+                }, 480);
+              };
+
               map.on("load", () => {
+                mapLoaded = true;
                 const layers = map.getStyle().layers || [];
                 const labelLayerId = layers.find(l => l.type === "symbol" && l.layout && l.layout["text-field"])?.id;
                 if (!map.getLayer("giro-3d-buildings")) {
@@ -210,7 +489,52 @@ struct GiroMapboxView: UIViewRepresentable {
                   }, labelLayerId);
                 }
 
-                if (\(animateFlag)) {
+                // Route line + animated directional GPS arrows
+                map.addSource("giro-route", {
+                  type: "geojson",
+                  data: { type: "FeatureCollection", features: [] }
+                });
+                map.addLayer({
+                  id: "giro-route-glow",
+                  type: "line",
+                  source: "giro-route",
+                  layout: { "line-join": "round", "line-cap": "round" },
+                  paint: { "line-color": "#A8F22A", "line-width": 13, "line-opacity": 0.24, "line-blur": 5 }
+                });
+                map.addLayer({
+                  id: "giro-route-line",
+                  type: "line",
+                  source: "giro-route",
+                  layout: { "line-join": "round", "line-cap": "round" },
+                  paint: { "line-color": "#A8F22A", "line-width": 5, "line-opacity": 0.88 }
+                });
+
+                registerRouteArrowIcon();
+                map.addSource("giro-route-arrows", {
+                  type: "geojson",
+                  data: { type: "FeatureCollection", features: [] }
+                });
+                map.addLayer({
+                  id: "giro-route-arrows-layer",
+                  type: "symbol",
+                  source: "giro-route-arrows",
+                  layout: {
+                    "icon-image": "giro-route-arrow",
+                    "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.46, 13, 0.62, 16, 0.82],
+                    "icon-rotate": ["get", "bearing"],
+                    "icon-rotation-alignment": "map",
+                    "icon-pitch-alignment": "map",
+                    "icon-allow-overlap": true,
+                    "icon-ignore-placement": true
+                  },
+                  paint: { "icon-opacity": ["get", "opacity"] }
+                });
+
+                if (pendingDestCoords) {
+                  const target = pendingDestCoords;
+                  pendingDestCoords = null;
+                  drawRouteTo(target);
+                } else if (\(animateFlag)) {
                   map.flyTo({
                     center: [\(lng), \(lat)],
                     zoom: 16.4,
@@ -223,24 +547,21 @@ struct GiroMapboxView: UIViewRepresentable {
                 }
               });
 
-              let currentCenter = [\(lng), \(lat)];
-              let radarMarker = null;
-              let searchZoomTimer = null;
-              let zoomWide = false;
-
               window.giroFlyTo = function(newLng, newLat) {
                 currentCenter = [newLng, newLat];
                 if (originMarker) originMarker.setLngLat(currentCenter);
                 if (radarMarker) radarMarker.setLngLat(currentCenter);
-                map.flyTo({
-                  center: currentCenter,
-                  zoom: 16.4,
-                  pitch: 56,
-                  bearing: -16,
-                  speed: 1.05,
-                  curve: 1.35,
-                  essential: true
-                });
+                if (!destMarker) {
+                  map.flyTo({
+                    center: currentCenter,
+                    zoom: 16.4,
+                    pitch: 56,
+                    bearing: -16,
+                    speed: 1.05,
+                    curve: 1.35,
+                    essential: true
+                  });
+                }
               };
 
               window.giroSetSearching = function(active) {
