@@ -99,6 +99,64 @@ final class AuthFlowViewModel: ObservableObject {
         go(to: .welcome, forward: false)
     }
 
+    func updateCurrentName(_ newName: String) {
+        guard let acc = authenticatedAccount else { return }
+        let updated = GiroLocalAccount(
+            id: acc.id,
+            role: acc.role,
+            name: newName,
+            storeName: acc.storeName,
+            document: acc.document,
+            storeAddress: acc.storeAddress,
+            contact: acc.contact,
+            password: acc.password,
+            createdAt: acc.createdAt
+        )
+        authenticatedAccount = updated
+        var accounts = loadAccounts()
+        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
+            accounts[idx] = updated
+            saveAccounts(accounts)
+        }
+    }
+
+    func updateCurrentPassword(current: String, next: String) -> String? {
+        guard let acc = authenticatedAccount else { return "Sessão inválida." }
+        guard current == acc.password else { return "A senha atual está incorreta." }
+        guard next.count >= 8 else { return "A nova senha precisa ter pelo menos 8 caracteres." }
+
+        let updated = GiroLocalAccount(
+            id: acc.id,
+            role: acc.role,
+            name: acc.name,
+            storeName: acc.storeName,
+            document: acc.document,
+            storeAddress: acc.storeAddress,
+            contact: acc.contact,
+            password: next,
+            createdAt: acc.createdAt
+        )
+        authenticatedAccount = updated
+        var accounts = loadAccounts()
+        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
+            accounts[idx] = updated
+        } else {
+            accounts.insert(updated, at: 0)
+        }
+        saveAccounts(accounts)
+        return nil
+    }
+
+    func deleteCurrentAccount() {
+        if let acc = authenticatedAccount {
+            var accounts = loadAccounts()
+            accounts.removeAll { $0.contact.lowercased() == acc.contact.lowercased() }
+            saveAccounts(accounts)
+        }
+        authenticatedAccount = nil
+        go(to: .welcome, forward: false)
+    }
+
     // MARK: - Step Validations
     func submitLoginContact() {
         let cleaned = loginContact.trimmingCharacters(in: .whitespacesAndNewlines)

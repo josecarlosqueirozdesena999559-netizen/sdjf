@@ -260,11 +260,15 @@ struct RegisterPasswordStepView: View {
     }
 }
 
-// MARK: - Permission Step 1: Localização
+// MARK: - Permission Step 1: Localização (Textos específicos para Ciclista vs Lojista)
 struct LocationPermissionView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
     @EnvironmentObject private var permissions: PermissionsManager
     let isNewAccount: Bool
+
+    private var isStore: Bool {
+        (auth.authenticatedAccount?.role ?? auth.selectedRole) == .store
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -281,15 +285,19 @@ struct LocationPermissionView: View {
                     .scaledToFit()
                     .frame(width: 112, height: 112)
 
-                Text("Ative sua localização")
+                Text(isStore ? "Localização da sua loja" : "Ative sua localização")
                     .font(.giro(28, weight: .heavy))
                     .tracking(-0.6)
                     .foregroundStyle(GiroColors.textPrimary)
 
-                Text("Usamos o GPS para mostrar sua rua real no mapa e conectar lojas aos ciclistas mais próximos.")
-                    .font(.giro(15, weight: .regular))
-                    .foregroundStyle(GiroColors.textSecondary)
-                    .lineSpacing(3)
+                Text(
+                    isStore
+                        ? "Usamos a localização para posicionar seu comércio no mapa e chamar o ciclista mais próximo para retirar."
+                        : "Usamos seu GPS para encontrar entregas perto de você e guiar sua rota nas ruas em tempo real."
+                )
+                .font(.giro(15, weight: .regular))
+                .foregroundStyle(GiroColors.textSecondary)
+                .lineSpacing(3)
             }
 
             Spacer()
@@ -319,11 +327,15 @@ struct LocationPermissionView: View {
     }
 }
 
-// MARK: - Permission Step 2: Notificações
+// MARK: - Permission Step 2: Notificações (Textos específicos para Ciclista vs Lojista)
 struct NotificationPermissionView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
     @EnvironmentObject private var permissions: PermissionsManager
     let isNewAccount: Bool
+
+    private var isStore: Bool {
+        (auth.authenticatedAccount?.role ?? auth.selectedRole) == .store
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -345,10 +357,14 @@ struct NotificationPermissionView: View {
                     .tracking(-0.6)
                     .foregroundStyle(GiroColors.textPrimary)
 
-                Text("Receba alertas instantâneos de novas chamadas, chegada do ciclista e atualizações da entrega.")
-                    .font(.giro(15, weight: .regular))
-                    .foregroundStyle(GiroColors.textSecondary)
-                    .lineSpacing(3)
+                Text(
+                    isStore
+                        ? "Saiba na hora quando o ciclista aceitar a corrida, chegar na sua loja e concluir a entrega."
+                        : "Receba alertas na hora quando uma loja chamar uma entrega próxima para você aceitar."
+                )
+                .font(.giro(15, weight: .regular))
+                .foregroundStyle(GiroColors.textSecondary)
+                .lineSpacing(3)
             }
 
             Spacer()

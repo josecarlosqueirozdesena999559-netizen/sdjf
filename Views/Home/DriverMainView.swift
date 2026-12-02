@@ -4,14 +4,12 @@ enum DriverTab: String, CaseIterable {
     case inicio = "Início"
     case corridas = "Corridas"
     case perfil = "Perfil"
-    case configuracoes = "Configurações"
 
     var systemImage: String {
         switch self {
         case .inicio: return "map.fill"
         case .corridas: return "clock.badge.checkmark.fill"
         case .perfil: return "person.crop.circle.fill"
-        case .configuracoes: return "gearshape.2.fill"
         }
     }
 }
@@ -19,6 +17,7 @@ enum DriverTab: String, CaseIterable {
 struct DriverMainView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
     @EnvironmentObject private var permissions: PermissionsManager
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: DriverTab = .inicio
     @State private var isOnline = false
@@ -31,13 +30,13 @@ struct DriverMainView: View {
                     driverMapTab
                 case .corridas:
                     DriverRidesView()
-                case .perfil, .configuracoes:
-                    GiroColors.background.ignoresSafeArea()
+                case .perfil:
+                    DriverProfileView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Clean Native Bottom Tab Bar (Modern iOS 17 Hierarchical SF Symbols)
+            // Clean Native Bottom Tab Bar (Início, Corridas, Perfil)
             HStack(spacing: 0) {
                 ForEach(DriverTab.allCases, id: \.self) { tab in
                     Button {
@@ -50,9 +49,7 @@ struct DriverMainView: View {
                                 .font(.system(size: 21, weight: .medium))
                                 .symbolEffect(.bounce, value: selectedTab == tab)
                             Text(tab.rawValue)
-                                .font(.giro(10.5, weight: .semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
+                                .font(.giro(11, weight: .semibold))
                         }
                         .foregroundStyle(selectedTab == tab ? GiroColors.accent : GiroColors.textSecondary)
                         .frame(maxWidth: .infinity)
@@ -68,6 +65,25 @@ struct DriverMainView: View {
             }
         }
         .background(GiroColors.background.ignoresSafeArea())
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && isOnline {
+                permissions.notifyDriverOnlineInBackground()
+            } else if phase == .active {
+                permissions.clearDriverOnlineNotifications()
+            }
+        }
+        .onChange(of: isOnline) { _, online in
+            if !online {
+                permissions.clearDriverOnlineNotifications()
+                permissions.stopRideAlertSound()
+            }
+        }
+        .onChange(of: permissions.didRequestGoOfflineFromNotification) { _, shouldGoOffline in
+            if shouldGoOffline {
+                isOnline = false
+                permissions.didRequestGoOfflineFromNotification = false
+            }
+        }
     }
 
     private var driverMapTab: some View {
@@ -82,7 +98,7 @@ struct DriverMainView: View {
             VStack {
                 HStack(spacing: 10) {
                     if isOnline {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 10) {
                             Circle()
                                 .fill(GiroColors.accent)
                                 .frame(width: 9, height: 9)
@@ -91,21 +107,22 @@ struct DriverMainView: View {
                                 .font(.giro(13, weight: .bold))
                                 .foregroundStyle(GiroColors.textPrimary)
 
-                            Rectangle()
-                                .fill(GiroColors.borderStrong)
-                                .frame(width: 1, height: 14)
-
                             Button {
                                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                                     isOnline = false
                                 }
                             } label: {
-                                Text("Ficar offline")
-                                    .font(.giro(12.5, weight: .semibold))
+                                Image(systemName: "power")
+                                    .font(.system(size: 14, weight: .bold))
                                     .foregroundStyle(GiroColors.danger)
+                                    .frame(width: 28, height: 28)
+                                    .background(GiroColors.danger.opacity(0.14))
+                                    .clipShape(Circle())
                             }
+                            .accessibilityLabel("Ficar offline")
                         }
-                        .padding(.horizontal, 14)
+                        .padding(.leading, 14)
+                        .padding(.trailing, 6)
                         .frame(height: 40)
                         .background(GiroColors.background.opacity(0.90))
                         .clipShape(Capsule())

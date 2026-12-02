@@ -2,21 +2,32 @@ import Foundation
 import CoreLocation
 import UserNotifications
 import Combine
+import AudioToolbox
+import UIKit
 
 @MainActor
 final class PermissionsManager: NSObject, ObservableObject {
     @Published var locationStatus: CLAuthorizationStatus
     @Published var userCoordinate: CLLocationCoordinate2D?
     @Published var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @Published var didRequestGoOfflineFromNotification: Bool = false
 
     private let locationManager = CLLocationManager()
     private var locationCompletion: (() -> Void)?
+    private var alertSoundTimer: Timer?
+    @Published var isRingingRideAlert: Bool = false
+
+    private let onlineCategoryId = "GIRO_DRIVER_ONLINE_CAT"
+    private let rideCategoryId = "GIRO_INCOMING_RIDE_CAT"
+    private let onlineNotificationId = "giro_driver_online_status"
 
     override init() {
         self.locationStatus = locationManager.authorizationStatus
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
+        UNUserNotificationCenter.current().delegate = self
+        registerNotificationCategories()
 
         if locationStatus == .authorizedWhenInUse || locationStatus == .authorizedAlways {
             locationManager.requestLocation()
@@ -25,6 +36,97 @@ final class PermissionsManager: NSObject, ObservableObject {
         Task {
             await refreshNotificationStatus()
         }
+    }
+
+    private func registerNotificationCategories() {
+        let openAction = UNNotificationAction(
+            identifier: "OPEN_GIRO",
+            title: "Abrir GIRO",
+            options: [.foreground]
+        )
+        let offlineAction = UNNotificationAction(
+            identifier: "GO_OFFLINE",
+            title: "Ficar offline",
+            options: [.destructive]
+        )
+        let onlineCat = UNNotificationCategory(
+            identifier: onlineCategoryId,
+            actions: [openAction, offlineAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        let acceptAction = UNNotificationAction(
+            identifier: "ACCEPT_RIDE",
+            title: "Ver entrega",
+            options: [.foreground]
+        )
+        let rideCat = UNNotificationCategory(
+            identifier: rideCategoryId,
+            actions: [acceptAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        UNUserNotificationCenter.current().setNotificationCategories([onlineCat, rideCat])
+    }
+
+    func notifyDriverOnlineInBackground() {
+        let content = UNMutableNotificationContent()
+        content.title = "Você está online no GIRO"
+        content.body = "Aguardando chamadas de entregas próximas. Toque para voltar ao mapa."
+        content.sound = nil
+        content.categoryIdentifier = onlineCategoryId
+        content.interruptionLevel = .active
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        let request = UNNotificationRequest(identifier: onlineNotificationId, content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    func scheduleIncomingRideAlert(storeName: String, fareText: String, distanceText: String, delaySeconds: TimeInterval = 5) {
+        let content = UNMutableNotificationContent()
+        content.title = "Nova entrega · \(fareText)"
+        content.body = "\(storeName) (\(distanceText)). Toque para abrir o GIRO e aceitar."
+        content.sound = .default
+        content.categoryIdentifier = rideCategoryId
+        content.interruptionLevel = .timeSensitive
+
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, delaySeconds), repeats: false)
+        let request = UNNotificationRequest(identifier: "giro_ride_\(UUID().uuidString)", content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    func clearDriverOnlineNotifications() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [onlineNotificationId])
+        center.removeDeliveredNotifications(withIdentifiers: [onlineNotificationId])
+    }
+
+    // Repeating alert tone + haptic vibration until driver accepts or declines
+    func startRideAlertSound() {
+        stopRideAlertSound()
+        isRingingRideAlert = true
+        playSingleAlertPulse()
+
+        alertSoundTimer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isRingingRideAlert else { return }
+                self.playSingleAlertPulse()
+            }
+        }
+    }
+
+    func stopRideAlertSound() {
+        isRingingRideAlert = false
+        alertSoundTimer?.invalidate()
+        alertSoundTimer = nil
+    }
+
+    private func playSingleAlertPulse() {
+        AudioServicesPlaySystemSound(1005)
+        let generator = UINotificationFeedbackGenerator()
+        generator.notificationOccurred(.warning)
     }
 
     var isLocationGranted: Bool {
@@ -90,5 +192,26 @@ extension PermissionsManager: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         // Fallback coordinates remain active if GPS is unavailable in simulator
+    }
+}
+
+extension PermissionsManager: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        if response.actionIdentifier == "GO_OFFLINE" {
+            await MainActor.run {
+                self.didRequestGoOfflineFromNotification = true
+                self.clearDriverOnlineNotifications()
+            }
+        }
     }
 }
