@@ -67,7 +67,8 @@ final class GiroBackendService {
             "email": account.contact.lowercased(),
             "contact": account.contact,
             "password": account.password,
-            "transportType": "Bicicleta"
+            "transportType": "Bicicleta",
+            "lgpdConsent": true
         ]
 
         if let storeName = account.storeName {
@@ -141,6 +142,36 @@ final class GiroBackendService {
                 let user: GiroBackendUserDTO
             }
             return try? JSONDecoder().decode(StatusResponse.self, from: data).user
+        } catch {
+            return nil
+        }
+    }
+
+    func validateField(type: String, value: String, role: String) async -> String? {
+        guard let base = baseURL else { return nil }
+        let endpoint = base.appendingPathComponent("api/auth/validate")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let payload: [String: Any] = [
+            "type": type,
+            "value": value,
+            "role": role
+        ]
+
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return nil }
+            if (200...299).contains(http.statusCode) {
+                return nil
+            }
+            if let errObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let message = errObj["error"] as? String {
+                return message
+            }
+            return nil
         } catch {
             return nil
         }

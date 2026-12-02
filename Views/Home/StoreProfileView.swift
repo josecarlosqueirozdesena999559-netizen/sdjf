@@ -71,16 +71,20 @@ struct StoreProfileView: View {
                         Text(storeName)
                             .font(.giro(21, weight: .heavy))
                             .foregroundStyle(GiroColors.textPrimary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
 
                         Text("Resp.: \(ownerName)")
                             .font(.giro(13.5, weight: .medium))
                             .foregroundStyle(GiroColors.textSecondary)
+                            .lineLimit(1)
 
                         Text(storeAddress)
                             .font(.giro(13, weight: .regular))
                             .foregroundStyle(GiroColors.textSecondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
+                    Spacer(minLength: 0)
                 }
 
                 // Clean Summary (Zero Boxes/Lines)
@@ -255,76 +259,80 @@ private struct StoreEditProfileSheet: View {
     @State private var address = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                GiroBackButton { dismiss() }
-                Spacer()
-            }
-            .padding(.top, 12)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    GiroBackButton { dismiss() }
+                    Spacer()
+                }
+                .padding(.top, 12)
 
-            Text("Editar perfil")
-                .font(.giro(26, weight: .heavy))
-                .tracking(-0.5)
-                .foregroundStyle(GiroColors.textPrimary)
+                Text("Editar perfil")
+                    .font(.giro(26, weight: .heavy))
+                    .tracking(-0.5)
+                    .foregroundStyle(GiroColors.textPrimary)
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                HStack(spacing: 14) {
-                    ZStack(alignment: .bottomTrailing) {
-                        if let storeImage {
-                            Image(uiImage: storeImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 68, height: 68)
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    HStack(spacing: 14) {
+                        ZStack(alignment: .bottomTrailing) {
+                            if let storeImage {
+                                Image(uiImage: storeImage)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 68, height: 68)
+                                    .clipShape(Circle())
+                            } else {
+                                Image("illo_store")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 68, height: 68)
+                                    .background(GiroColors.surface)
+                                    .clipShape(Circle())
+                            }
+
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(GiroColors.background)
+                                .frame(width: 24, height: 24)
+                                .background(GiroColors.accent)
                                 .clipShape(Circle())
-                        } else {
-                            Image("illo_store")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 68, height: 68)
-                                .background(GiroColors.surface)
-                                .clipShape(Circle())
+                                .overlay(Circle().stroke(GiroColors.background, lineWidth: 2))
                         }
 
-                        Image(systemName: "camera.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(GiroColors.background)
-                            .frame(width: 24, height: 24)
-                            .background(GiroColors.accent)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(GiroColors.background, lineWidth: 2))
+                        Text("Alterar foto da loja")
+                            .font(.giro(15, weight: .semibold))
+                            .foregroundStyle(GiroColors.accent)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Nome da loja")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleTextField(placeholder: "Nome da loja", text: $storeName, autocapitalization: .words) {}
                     }
 
-                    Text("Alterar foto da loja")
-                        .font(.giro(15, weight: .semibold))
-                        .foregroundStyle(GiroColors.accent)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Responsável")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleTextField(placeholder: "Nome do responsável", text: $ownerName, autocapitalization: .words) {}
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Endereço de retirada")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleTextField(placeholder: "Rua, número e bairro", text: $address, autocapitalization: .words) {}
+                    }
                 }
             }
-
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nome da loja")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleTextField(placeholder: "Nome da loja", text: $storeName, autocapitalization: .words) {}
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Responsável")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleTextField(placeholder: "Nome do responsável", text: $ownerName, autocapitalization: .words) {}
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Endereço de retirada")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleTextField(placeholder: "Rua, número e bairro", text: $address, autocapitalization: .words) {}
-                }
-            }
-
-            Spacer()
-
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
             GiroPrimaryButton(title: "Salvar alterações", systemImage: nil) {
                 auth.updateStoreProfile(
                     storeName: storeName.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -333,10 +341,10 @@ private struct StoreEditProfileSheet: View {
                 )
                 dismiss()
             }
-            .padding(.bottom, 14)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(GiroColors.background.opacity(0.95))
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GiroColors.background.ignoresSafeArea())
         .dismissKeyboardOnTap()
         .onAppear {
@@ -371,49 +379,53 @@ private struct StoreChangePasswordSheet: View {
     @State private var errorText: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack {
-                GiroBackButton { dismiss() }
-                Spacer()
-            }
-            .padding(.top, 12)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    GiroBackButton { dismiss() }
+                    Spacer()
+                }
+                .padding(.top, 12)
 
-            Text("Alterar senha")
-                .font(.giro(26, weight: .heavy))
-                .tracking(-0.5)
-                .foregroundStyle(GiroColors.textPrimary)
+                Text("Alterar senha")
+                    .font(.giro(26, weight: .heavy))
+                    .tracking(-0.5)
+                    .foregroundStyle(GiroColors.textPrimary)
 
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Senha atual")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleSecureField(placeholder: "Digite sua senha atual", text: $currentPass) {}
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Senha atual")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleSecureField(placeholder: "Digite sua senha atual", text: $currentPass) {}
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Nova senha")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleSecureField(placeholder: "Mínimo 8 caracteres", text: $newPass) {}
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Confirmar nova senha")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleSecureField(placeholder: "Repita a nova senha", text: $confirmPass) {}
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nova senha")
+                if let errorText {
+                    Text(errorText)
                         .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleSecureField(placeholder: "Mínimo 8 caracteres", text: $newPass) {}
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Confirmar nova senha")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleSecureField(placeholder: "Repita a nova senha", text: $confirmPass) {}
+                        .foregroundStyle(GiroColors.danger)
                 }
             }
-
-            if let errorText {
-                Text(errorText)
-                    .font(.giro(13, weight: .semibold))
-                    .foregroundStyle(GiroColors.danger)
-            }
-
-            Spacer()
-
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
             GiroPrimaryButton(title: "Atualizar senha", systemImage: nil) {
                 guard newPass == confirmPass else {
                     errorText = "A confirmação não confere com a nova senha."
@@ -425,10 +437,10 @@ private struct StoreChangePasswordSheet: View {
                     dismiss()
                 }
             }
-            .padding(.bottom, 14)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(GiroColors.background.opacity(0.95))
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GiroColors.background.ignoresSafeArea())
         .dismissKeyboardOnTap()
     }

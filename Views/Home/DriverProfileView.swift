@@ -67,6 +67,8 @@ struct DriverProfileView: View {
                         Text(displayName)
                             .font(.giro(21, weight: .heavy))
                             .foregroundStyle(GiroColors.textPrimary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
 
                         HStack(spacing: 5) {
                             Image(systemName: "star.fill")
@@ -80,7 +82,9 @@ struct DriverProfileView: View {
                         Text(bikeModel)
                             .font(.giro(13, weight: .medium))
                             .foregroundStyle(GiroColors.textSecondary)
+                            .lineLimit(1)
                     }
+                    Spacer(minLength: 0)
                 }
 
                 // Clean Total Earnings (Zero Boxes, Zero Lines)
@@ -261,69 +265,73 @@ private struct DriverEditProfileSheet: View {
     @State private var bike = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack {
-                GiroBackButton { dismiss() }
-                Spacer()
-            }
-            .padding(.top, 12)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    GiroBackButton { dismiss() }
+                    Spacer()
+                }
+                .padding(.top, 12)
 
-            Text("Editar perfil")
-                .font(.giro(26, weight: .heavy))
-                .tracking(-0.5)
-                .foregroundStyle(GiroColors.textPrimary)
+                Text("Editar perfil")
+                    .font(.giro(26, weight: .heavy))
+                    .tracking(-0.5)
+                    .foregroundStyle(GiroColors.textPrimary)
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                HStack(spacing: 14) {
-                    ZStack(alignment: .bottomTrailing) {
-                        if let profileImage {
-                            Image(uiImage: profileImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 68, height: 68)
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    HStack(spacing: 14) {
+                        ZStack(alignment: .bottomTrailing) {
+                            if let profileImage {
+                                Image(uiImage: profileImage)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 68, height: 68)
+                                    .clipShape(Circle())
+                            } else {
+                                Image("illo_user")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 68, height: 68)
+                                    .background(GiroColors.surface)
+                                    .clipShape(Circle())
+                            }
+
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(GiroColors.background)
+                                .frame(width: 24, height: 24)
+                                .background(GiroColors.accent)
                                 .clipShape(Circle())
-                        } else {
-                            Image("illo_user")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 68, height: 68)
-                                .background(GiroColors.surface)
-                                .clipShape(Circle())
+                                .overlay(Circle().stroke(GiroColors.background, lineWidth: 2))
                         }
 
-                        Image(systemName: "camera.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(GiroColors.background)
-                            .frame(width: 24, height: 24)
-                            .background(GiroColors.accent)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(GiroColors.background, lineWidth: 2))
+                        Text("Alterar foto de perfil")
+                            .font(.giro(15, weight: .semibold))
+                            .foregroundStyle(GiroColors.accent)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Nome exibido")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleTextField(placeholder: "Seu nome", text: $name, autocapitalization: .words) {}
                     }
 
-                    Text("Alterar foto de perfil")
-                        .font(.giro(15, weight: .semibold))
-                        .foregroundStyle(GiroColors.accent)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Bicicleta")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleTextField(placeholder: "Ex.: Bicicleta urbana aro 29", text: $bike) {}
+                    }
                 }
             }
-
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nome exibido")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleTextField(placeholder: "Seu nome", text: $name, autocapitalization: .words) {}
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Bicicleta")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleTextField(placeholder: "Ex.: Bicicleta urbana aro 29", text: $bike) {}
-                }
-            }
-
-            Spacer()
-
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
             GiroPrimaryButton(title: "Salvar alterações", systemImage: nil) {
                 let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 let cleanBike = bike.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -335,10 +343,10 @@ private struct DriverEditProfileSheet: View {
                 }
                 dismiss()
             }
-            .padding(.bottom, 14)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(GiroColors.background.opacity(0.95))
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GiroColors.background.ignoresSafeArea())
         .dismissKeyboardOnTap()
         .onAppear {
@@ -373,49 +381,53 @@ private struct DriverChangePasswordSheet: View {
     @State private var errorText: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack {
-                GiroBackButton { dismiss() }
-                Spacer()
-            }
-            .padding(.top, 12)
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    GiroBackButton { dismiss() }
+                    Spacer()
+                }
+                .padding(.top, 12)
 
-            Text("Alterar senha")
-                .font(.giro(26, weight: .heavy))
-                .tracking(-0.5)
-                .foregroundStyle(GiroColors.textPrimary)
+                Text("Alterar senha")
+                    .font(.giro(26, weight: .heavy))
+                    .tracking(-0.5)
+                    .foregroundStyle(GiroColors.textPrimary)
 
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Senha atual")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleSecureField(placeholder: "Digite sua senha atual", text: $currentPass) {}
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Senha atual")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleSecureField(placeholder: "Digite sua senha atual", text: $currentPass) {}
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Nova senha")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleSecureField(placeholder: "Mínimo 8 caracteres", text: $newPass) {}
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Confirmar nova senha")
+                            .font(.giro(13, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        GiroSingleSecureField(placeholder: "Repita a nova senha", text: $confirmPass) {}
+                    }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Nova senha")
+                if let errorText {
+                    Text(errorText)
                         .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleSecureField(placeholder: "Mínimo 8 caracteres", text: $newPass) {}
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Confirmar nova senha")
-                        .font(.giro(13, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                    GiroSingleSecureField(placeholder: "Repita a nova senha", text: $confirmPass) {}
+                        .foregroundStyle(GiroColors.danger)
                 }
             }
-
-            if let errorText {
-                Text(errorText)
-                    .font(.giro(13, weight: .semibold))
-                    .foregroundStyle(GiroColors.danger)
-            }
-
-            Spacer()
-
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
             GiroPrimaryButton(title: "Atualizar senha", systemImage: nil) {
                 guard newPass == confirmPass else {
                     errorText = "A confirmação não confere com a nova senha."
@@ -427,10 +439,10 @@ private struct DriverChangePasswordSheet: View {
                     dismiss()
                 }
             }
-            .padding(.bottom, 14)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(GiroColors.background.opacity(0.95))
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(GiroColors.background.ignoresSafeArea())
         .dismissKeyboardOnTap()
     }

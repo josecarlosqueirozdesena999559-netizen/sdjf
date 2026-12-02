@@ -216,26 +216,6 @@ final class AuthFlowViewModel: ObservableObject {
             return
         }
 
-        // Allow demo login if matching default test credentials
-        if (normalized == "ciclista@giro.app" && loginPassword == "ciclista123") ||
-            (normalized == "loja@giro.app" && loginPassword == "loja123") {
-            let isStore = normalized == "loja@giro.app"
-            authenticatedAccount = GiroLocalAccount(
-                id: UUID(),
-                role: isStore ? .store : .cyclist,
-                name: isStore ? "Responsável da Loja" : "Mateus Silva",
-                storeName: isStore ? "Minha Loja" : nil,
-                document: "000.000.000-00",
-                storeAddress: isStore ? "Rua Central, 100" : nil,
-                contact: normalized,
-                password: loginPassword,
-                createdAt: Date(),
-                verificationStatus: .approved
-            )
-            go(to: .permissionLocation(isNewAccount: false), forward: true)
-            return
-        }
-
         Task {
             if let dto = await GiroBackendService.shared.loginAccount(contact: loginContact, password: loginPassword) {
                 let role: GiroAccountRole = dto.role == "store" ? .store : .cyclist
@@ -316,13 +296,13 @@ final class AuthFlowViewModel: ObservableObject {
 
     func submitDocument() {
         let digits = document.filter(\.isNumber)
+        let saved = loadAccounts()
         if selectedRole == .cyclist {
-            guard digits.count == 11 else {
-                errorMessage = "Informe um CPF válido com 11 números."
+            guard Self.isValidCPF(digits) else {
+                errorMessage = "CPF inválido. Verifique os 11 números digitados."
                 return
             }
             // Enforce local 90-day CPF retention block if previously rejected
-            let saved = loadAccounts()
             if let blocked = saved.first(where: {
                 $0.document.filter(\.isNumber) == digits &&
                 $0.verificationStatus == .rejected &&
@@ -332,13 +312,35 @@ final class AuthFlowViewModel: ObservableObject {
                 errorMessage = "CPF retido por 90 dias (\(reason))."
                 return
             }
-            go(to: .registerBikeType, forward: true)
-        } else {
-            guard digits.count == 11 || digits.count == 14 else {
-                errorMessage = "Informe um CPF (11) ou CNPJ (14) válido."
+            if saved.contains(where: { $0.document.filter(\.isNumber) == digits }) {
+                errorMessage = "Já existe um cadastro com este CPF."
                 return
             }
-            go(to: .registerStoreAddress, forward: true)
+            Task {
+                if let serverErr = await GiroBackendService.shared.validateField(type: "document", value: digits, role: "driver") {
+                    errorMessage = serverErr
+                    return
+                }
+                go(to: .registerBikeType, forward: true)
+            }
+        } else {
+            let valid = (digits.count == 11 && Self.isValidCPF(digits)) ||
+                        (digits.count == 14 && Self.isValidCNPJ(digits))
+            guard valid else {
+                errorMessage = "CPF ou CNPJ inválido. Verifique os números digitados."
+                return
+            }
+            if saved.contains(where: { $0.document.filter(\.isNumber) == digits }) {
+                errorMessage = "Já existe um cadastro com este CPF/CNPJ."
+                return
+            }
+            Task {
+                if let serverErr = await GiroBackendService.shared.validateField(type: "document", value: digits, role: "store") {
+                    errorMessage = serverErr
+                    return
+                }
+                go(to: .registerStoreAddress, forward: true)
+            }
         }
     }
 
@@ -380,12 +382,68 @@ final class AuthFlowViewModel: ObservableObject {
 
     func submitRegisterContact() {
         let cleaned = registerContact.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard cleaned.count >= 5 else {
-            errorMessage = "Informe um telefone ou e-mail válido."
+        let isEmail = Self.isValidEmail(cleaned)
+        let phoneDigits = cleaned.filter(\.isNumber)
+        let isPhone = phoneDigits.count >= 10 && phoneDigits.count <= 13 && !cleaned.contains("@")
+
+        guard isEmail || isPhone else {
+            errorMessage = "Informe um e-mail válido ou telefone com DDD."
             return
         }
+
+        let normalized = cleaned.lowercased()
+        if loadAccounts().contains(where: { $0.contact.lowercased() == normalized }) {
+            errorMessage = "Já existe uma conta cadastrada com este e-mail/telefone."
+            return
+        }
+
         registerContact = cleaned
-        go(to: .registerPassword, forward: true)
+        let roleValue = selectedRole == .cyclist ? "driver" : "store"
+        Task {
+            if let serverErr = await GiroBackendService.shared.validateField(type: isEmail ? "email" : "contact", value: cleaned, role: roleValue) {
+                errorMessage = serverErr
+                return
+            }
+            go(to: .registerPassword, forward: true)
+        }
+    }
+
+    // MARK: - Strict Brazilian CPF, CNPJ & Email Validators
+    static func isValidEmail(_ value: String) -> Bool {
+        let pattern = #"^[A-Z0-9a-z._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,64}$"#
+        return value.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    static func isValidCPF(_ digits: String) -> Bool {
+        let nums = digits.compactMap { Int(String($0)) }
+        guard nums.count == 11, Set(nums).count > 1 else { return false }
+
+        var sum1 = 0
+        for i in 0..<9 { sum1 += nums[i] * (10 - i) }
+        var d1 = (sum1 * 10) % 11
+        if d1 == 10 { d1 = 0 }
+        guard d1 == nums[9] else { return false }
+
+        var sum2 = 0
+        for i in 0..<10 { sum2 += nums[i] * (11 - i) }
+        var d2 = (sum2 * 10) % 11
+        if d2 == 10 { d2 = 0 }
+        return d2 == nums[10]
+    }
+
+    static func isValidCNPJ(_ digits: String) -> Bool {
+        let nums = digits.compactMap { Int(String($0)) }
+        guard nums.count == 14, Set(nums).count > 1 else { return false }
+
+        let w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        let s1 = zip(nums.prefix(12), w1).reduce(0) { $0 + $1.0 * $1.1 }
+        let d1 = s1 % 11 < 2 ? 0 : 11 - (s1 % 11)
+        guard d1 == nums[12] else { return false }
+
+        let w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+        let s2 = zip(nums.prefix(13), w2).reduce(0) { $0 + $1.0 * $1.1 }
+        let d2 = s2 % 11 < 2 ? 0 : 11 - (s2 % 11)
+        return d2 == nums[13]
     }
 
     func submitRegisterPassword() {

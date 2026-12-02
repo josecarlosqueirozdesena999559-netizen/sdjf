@@ -1,48 +1,54 @@
 services:
-  entregaleve-db:
+  giro-db:
     image: postgis/postgis:16-3.5-alpine
-    container_name: entregaleve-db
+    container_name: giro-db
     environment:
-      POSTGRES_DB: entregaleve
-      POSTGRES_USER: entregaleve
-      POSTGRES_PASSWORD: entregaleve_pass_2026
+      POSTGRES_DB: giro
+      POSTGRES_USER: giro_user
+      POSTGRES_PASSWORD: giro_secure_pg_2026
     ports:
       - "5433:5432"
     volumes:
-      - entregaleve_pgdata:/var/lib/postgresql/data
+      - giro_pgdata:/var/lib/postgresql/data
       - ./backend/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U entregaleve -d entregaleve"]
+      test: ["CMD-SHELL", "pg_isready -U giro_user -d giro"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 12
+    restart: unless-stopped
 
-  entregaleve-redis:
+  giro-redis:
     image: redis:7-alpine
-    container_name: entregaleve-redis
+    container_name: giro-redis
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6380:6379"
+    volumes:
+      - giro_redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
-      retries: 10
+      retries: 12
+    restart: unless-stopped
 
-  entregaleve-api:
+  giro-api:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: entregaleve-api
+    container_name: giro-api
     env_file:
       - ./backend/.env
     ports:
       - "3080:3080"
     depends_on:
-      entregaleve-db:
+      giro-db:
         condition: service_healthy
-      entregaleve-redis:
+      giro-redis:
         condition: service_healthy
     restart: unless-stopped
 
 volumes:
-  entregaleve_pgdata:
+  giro_pgdata:
+  giro_redisdata:

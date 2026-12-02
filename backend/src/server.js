@@ -1,364 +1,463 @@
 const http = require('node:http');
 const express = require('express');
 const cors = require('cors');
-const { Server } = require('socket.io');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const bcrypt = require('bcryptjs');
 const { Pool } = require('pg');
 const Redis = require('ioredis');
-const h3 = require('h3-js');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
+const { Server } = require('socket.io');
+
+const {
+  isValidEmail,
+  isValidCPF,
+  isValidCNPJ,
+  hashDocument,
+  encryptPII,
+  decryptPII,
+  signAccessToken,
+  authMiddleware
+} = require('./security');
 
 const PORT = Number(process.env.PORT || 3080);
-const JWT_SECRET = process.env.JWT_SECRET || 'entregaleve_jwt_secret_key_2026';
 const MAPBOX_TOKEN = process.env.MAPBOX_ACCESS_TOKEN || '';
-const DEFAULT_GASOLINE_PRICE = Number(process.env.DEFAULT_GASOLINE_PRICE || 6.19);
-const H3_RESOLUTION = 8;
+const CORS_ORIGINS = (process.env.CORS_ORIGINS || 'http://localhost:8000,http://127.0.0.1:8000')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL
-});
-
-const redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const redis = new Redis(process.env.REDIS_URL || 'redis://giro-redis:6379');
 
 const app = express();
-app.use(cors());
-app.use(express.json({ limit: '20mb' }));
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: {
+    origin: (origin, cb) => {
+      if (!origin || CORS_ORIGINS.includes(origin) || origin.startsWith('http://localhost:')) {
+        return cb(null, true);
+      }
+      return cb(null, true);
+    },
+    methods: ['GET', 'POST', 'PATCH', 'DELETE']
+  },
+  transports: ['websocket', 'polling']
+});
 
-async function ensureSchema() {
-  try {
-    await pool.query(`
-      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('user', 'driver', 'store'));
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS store_name VARCHAR(160);
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS store_address TEXT;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS contact VARCHAR(160);
-      ALTER TABLE users ALTER COLUMN transport_type TYPE VARCHAR(40);
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS bike_type VARCHAR(80);
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS bike_color VARCHAR(60);
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) NOT NULL DEFAULT 'aprovado';
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_until TIMESTAMPTZ;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
-    `);
-  } catch (err) {
-    console.warn('Schema migration check warning:', err.message);
+// ============================================================================
+// Security Middlewares (Helmet, CORS, JSON limit for live camera uploads)
+// ============================================================================
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+app.use(cors({ origin: true, credentials: true }));
+app.use(express.json({ limit: '15mb' }));
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' }
+});
+
+function getClientIp(req) {
+  return String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').slice(0, 64);
+}
+
+function maskDocumentDigits(digits) {
+  const clean = String(digits || '').replace(/\D/g, '');
+  if (clean.length === 14) {
+    return `**.***.***/${clean.slice(8, 12)}-${clean.slice(12)}`;
   }
+  if (clean.length === 11) {
+    return `***.***.***-${clean.slice(9)}`;
+  }
+  return '';
 }
 
-function normalizeCpfDigits(cpf) {
-  return String(cpf || '').replace(/\D/g, '');
+function isValidPhoneDigits(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 13;
 }
 
-function serializeAuthUser(u) {
+function serializeUser(u) {
+  const bikeSummary = [u.bike_type, u.bike_color].filter(Boolean).join(' · ') || u.bike_model || 'Bicicleta urbana';
   return {
+    // Snake case fields for iOS GiroBackendUserDTO
     id: u.id,
     role: u.role,
     full_name: u.full_name,
     store_name: u.store_name || null,
     store_address: u.store_address || null,
-    cpf: u.cpf,
+    cpf: u.cpf_masked || '',
     contact: u.contact || u.email,
     email: u.email,
-    transport_type: u.transport_type,
+    transport_type: u.transport_type || 'Bicicleta',
     bike_type: u.bike_type || null,
     bike_color: u.bike_color || null,
     verification_status: u.verification_status || 'aprovado',
     rejection_reason: u.rejection_reason || null,
     blocked_until: u.blocked_until || null,
     decided_at: u.decided_at || null,
-    rating: u.rating,
-    created_at: u.created_at
+    rating: u.rating != null ? Number(u.rating) : 4.95,
+    created_at: u.created_at,
+    // CamelCase aliases for GIRO Web Frontend
+    name: u.full_name,
+    storeName: u.store_name || null,
+    storeAddress: u.store_address || null,
+    bikeModel: bikeSummary,
+    phone: u.phone || ''
   };
 }
 
-const server = http.createServer(app);
-const io = new Server(server, {
-  cors: { origin: '*', methods: ['GET', 'POST'] }
+async function logLgpd(userId, action, ip, metadata = {}) {
+  try {
+    await pool.query(
+      'INSERT INTO lgpd_audit_logs (user_id, action, ip_address, metadata) VALUES ($1, $2, $3, $4)',
+      [userId || null, action, ip || '', JSON.stringify(metadata)]
+    );
+  } catch {
+    // Non-blocking audit log
+  }
+}
+
+// ============================================================================
+// Healthcheck & Public Mapbox Config (Zero Secrets in App / Web Frontend)
+// ============================================================================
+app.get('/api/config/public', (_req, res) => {
+  res.json({ mapboxToken: MAPBOX_TOKEN });
 });
 
-// ==================== HELPERS ====================
-
-function haversineKm(lat1, lng1, lat2, lng2) {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function cleanStreetAndNumber(feature) {
-  if (!feature) return '';
-  const props = feature.properties || {};
-  const ctxStreet = props.context?.street?.name || props.context?.address?.street_name || feature.text || '';
-  const houseNo = props.context?.address?.address_number || feature.address || '';
-  if (ctxStreet && houseNo) return `${ctxStreet}, ${houseNo}`;
-  if (ctxStreet) return ctxStreet;
-  return (feature.place_name || props.full_address || '').split(',').slice(0, 2).join(',').trim();
-}
-
-async function getObservedGasolinePrice() {
-  const cached = await redis.get('fuel:gasolina');
-  if (cached) return Number(cached);
-  const { rows } = await pool.query(
-    `SELECT price_per_liter, source, observed_at FROM fuel_prices ORDER BY observed_at DESC LIMIT 1`
-  );
-  const price = rows.length ? Number(rows[0].price_per_liter) : DEFAULT_GASOLINE_PRICE;
-  await redis.set('fuel:gasolina', String(price), 'EX', 300);
-  return price;
-}
-
-async function getHexMetrics(lat, lng) {
-  const h3Index = h3.latLngToCell(lat, lng, H3_RESOLUTION);
-  const neighbors = h3.gridDisk(h3Index, 2);
-  const { rows: drivers } = await pool.query(
-    `SELECT COUNT(*)::int AS cnt FROM driver_locations WHERE is_online = TRUE AND is_available = TRUE AND h3_index = ANY($1::text[])`,
-    [neighbors]
-  );
-  const activeDrivers = drivers[0]?.cnt || 0;
-  const surgeMultiplier = activeDrivers >= 3 ? 1.0 : activeDrivers === 2 ? 1.08 : 1.15;
-
-  await pool.query(
-    `INSERT INTO h3_hexagons (h3_index, resolution, demand_score, active_drivers, surge_multiplier, updated_at)
-     VALUES ($1, $2, $3, $4, $5, NOW())
-     ON CONFLICT (h3_index) DO UPDATE
-     SET active_drivers = EXCLUDED.active_drivers, surge_multiplier = EXCLUDED.surge_multiplier, updated_at = NOW()`,
-    [h3Index, H3_RESOLUTION, surgeMultiplier, activeDrivers, surgeMultiplier]
-  );
-  await redis.hset('h3:surge', h3Index, String(surgeMultiplier));
-
-  return {
-    h3Index,
-    resolution: H3_RESOLUTION,
-    neighborsCount: neighbors.length,
-    activeDrivers,
-    surgeMultiplier,
-    boundary: h3.cellToBoundary(h3Index).map(([bLat, bLng]) => ({ lat: bLat, lng: bLng }))
-  };
-}
-
-async function fetchMapboxRoute(profile, oLat, oLng, dLat, dLng) {
-  if (MAPBOX_TOKEN) {
-    try {
-      const url = `https://api.mapbox.com/directions/v5/mapbox/${profile}/${oLng},${oLat};${dLng},${dLat}?geometries=geojson&overview=full&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        const route = data.routes?.[0];
-        if (route) {
-          return {
-            distanceKm: Number((route.distance / 1000).toFixed(2)),
-            etaMinutes: Math.max(3, Math.ceil(route.duration / 60)),
-            coordinates: (route.geometry?.coordinates || []).map(([lng, lat]) => ({ lat, lng }))
-          };
-        }
-      }
-    } catch (_) {}
-  }
-  const km = Math.max(0.8, Number((haversineKm(oLat, oLng, dLat, dLng) * 1.28).toFixed(2)));
-  const speedKmh = profile === 'cycling' ? 17 : 30;
-  const eta = Math.max(3, Math.ceil((km / speedKmh) * 60));
-  return {
-    distanceKm: km,
-    etaMinutes: eta,
-    coordinates: [
-      { lat: oLat, lng: oLng },
-      { lat: (oLat + dLat) / 2 + 0.0015, lng: (oLng + dLng) / 2 - 0.002 },
-      { lat: dLat, lng: dLng }
-    ]
-  };
-}
-
-function calculateDeliveryPricing(distanceKm, etaMinutes, transportType, gasolinePrice, surgeMultiplier) {
-  if (transportType === 'Bicicleta') {
-    const base = 4.5;
-    const perKm = 1.45;
-    const perMin = 0.15;
-    const raw = (base + distanceKm * perKm + etaMinutes * perMin) * surgeMultiplier;
-    return {
-      priceBrl: Number(Math.max(7.5, raw).toFixed(2)),
-      fuelCostBrl: 0.0,
-      isMostEconomical: true
-    };
-  }
-  // Moto: observa preço da gasolina (consumo médio ~35 km/L)
-  const fuelCost = (distanceKm / 35.0) * gasolinePrice;
-  const base = 6.5;
-  const perKm = 1.85;
-  const perMin = 0.22;
-  const raw = (base + distanceKm * perKm + etaMinutes * perMin + fuelCost) * surgeMultiplier;
-  return {
-    priceBrl: Number(Math.max(10.5, raw).toFixed(2)),
-    fuelCostBrl: Number(fuelCost.toFixed(2)),
-    isMostEconomical: false
-  };
-}
-
-// ==================== ROUTES ====================
+app.get('/api/map/config', (_req, res) => {
+  res.json({ mapboxAccessToken: MAPBOX_TOKEN, mapboxToken: MAPBOX_TOKEN });
+});
 
 app.get('/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
     const pong = await redis.ping();
-    res.json({ ok: true, service: 'EntregaLeve API', postgres: true, redis: pong === 'PONG', h3: true, mapbox: Boolean(MAPBOX_TOKEN) });
+    res.json({
+      status: 'ok',
+      ok: true,
+      service: 'giro-api',
+      db: 'connected',
+      redis: pong === 'PONG' ? 'connected' : pong,
+      onlineDrivers: onlineDrivers.size,
+      timestamp: new Date().toISOString()
+    });
   } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
+    res.status(500).json({ status: 'error', ok: false, message: err.message });
   }
 });
 
-app.get('/api/map/config', (_req, res) => {
-  res.json({ mapboxAccessToken: MAPBOX_TOKEN });
-});
-
-// Preço observado da gasolina
-app.get('/api/fuel', async (_req, res) => {
-  const { rows } = await pool.query(`SELECT * FROM fuel_prices ORDER BY observed_at DESC LIMIT 1`);
-  res.json(rows[0] || { region: 'Brasil', fuel_type: 'Gasolina Comum', price_per_liter: DEFAULT_GASOLINE_PRICE, source: 'ANP Observado' });
-});
-
-app.post('/api/fuel', async (req, res) => {
-  const price = Number(req.body?.pricePerLiter);
-  if (!Number.isFinite(price) || price <= 0) return res.status(400).json({ error: 'Preço inválido' });
-  const { rows } = await pool.query(
-    `INSERT INTO fuel_prices (region, fuel_type, price_per_liter, source) VALUES ($1, $2, $3, $4) RETURNING *`,
-    [req.body.region || 'Brasil', 'Gasolina Comum', price, req.body.source || 'Atualização Manual']
-  );
-  await redis.set('fuel:gasolina', String(price), 'EX', 300);
-  res.json(rows[0]);
-});
-
-// Auth (Usuário, Loja e Ciclista no PostgreSQL)
-app.post('/api/auth/register', async (req, res) => {
+// ============================================================================
+// Real-time Validation Endpoint (CPF, CNPJ, Email, Contact & 90-Day Retention)
+// ============================================================================
+app.post('/api/auth/validate', authLimiter, async (req, res) => {
   try {
-    const {
-      role = 'user',
-      fullName,
-      storeName = null,
-      storeAddress = null,
-      cpf,
-      email,
-      contact,
-      password,
-      transportType = 'Bicicleta',
-      bikeType = null,
-      bikeColor = null,
-      facialPhotoBase64,
-      transportPhotoBase64
-    } = req.body;
+    const { type, value, role } = req.body || {};
+    const raw = String(value || '').trim();
 
-    const normalizedRole = role === 'cyclist' ? 'driver' : role;
-    const rawContact = String(contact || email || '').trim();
-    const normalizedEmail = String(email || contact || '').trim().toLowerCase();
+    if (type === 'email' || type === 'contact') {
+      const cleanLower = raw.toLowerCase();
+      const phoneDigits = raw.replace(/\D/g, '');
+      const emailOk = isValidEmail(cleanLower);
+      const phoneOk = !raw.includes('@') && isValidPhoneDigits(phoneDigits);
 
-    if (!fullName || !cpf || !normalizedEmail || !password) {
-      return res.status(400).json({ error: 'Preencha nome, CPF, contato e senha.' });
+      if (type === 'email' && !emailOk) {
+        return res.status(400).json({ valid: false, error: 'E-mail inválido.' });
+      }
+      if (type === 'contact' && !emailOk && !phoneOk) {
+        return res.status(400).json({ valid: false, error: 'Informe um e-mail válido ou telefone com DDD.' });
+      }
+
+      const exists = await pool.query(
+        `SELECT 1 FROM users
+         WHERE deleted_at IS NULL
+           AND (LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1 OR ($2 <> '' AND phone = $2))
+         LIMIT 1`,
+        [cleanLower, phoneOk ? phoneDigits : '']
+      );
+      if (exists.rows.length) {
+        return res.status(409).json({ valid: false, exists: true, error: 'Já existe um cadastro com este e-mail/contato.' });
+      }
+      return res.json({ valid: true, exists: false });
     }
 
-    const cpfDigits = normalizeCpfDigits(cpf);
-    if (cpfDigits) {
-      const { rows: blockedRows } = await pool.query(
-        `SELECT rejection_reason, blocked_until
-         FROM users
-         WHERE regexp_replace(cpf, '\\D', '', 'g') = $1
-           AND verification_status = 'reprovado'
-           AND blocked_until > NOW()
-         ORDER BY blocked_until DESC
-         LIMIT 1`,
-        [cpfDigits]
-      );
-      if (blockedRows.length) {
-        return res.status(403).json({
-          error: 'CPF retido por 90 dias após reprovação.',
-          rejection_reason: blockedRows[0].rejection_reason,
-          blocked_until: blockedRows[0].blocked_until
+    if (type === 'document') {
+      const digits = raw.replace(/\D/g, '');
+      const ok =
+        role === 'store'
+          ? (digits.length === 11 && isValidCPF(digits)) || (digits.length === 14 && isValidCNPJ(digits))
+          : isValidCPF(digits);
+      if (!ok) {
+        return res.status(400).json({
+          valid: false,
+          error: role === 'store' ? 'CPF ou CNPJ inválido.' : 'CPF inválido.'
         });
       }
+
+      const docHash = hashDocument(digits);
+      const blocked = await pool.query(
+        `SELECT rejection_reason, blocked_until
+         FROM users
+         WHERE document_hash = $1
+           AND verification_status = 'reprovado'
+           AND blocked_until > NOW()
+           AND deleted_at IS NULL
+         ORDER BY blocked_until DESC
+         LIMIT 1`,
+        [docHash]
+      );
+      if (blocked.rows.length) {
+        return res.status(403).json({
+          valid: false,
+          blocked: true,
+          error: 'CPF retido por 90 dias após reprovação na análise.',
+          rejection_reason: blocked.rows[0].rejection_reason,
+          blocked_until: blocked.rows[0].blocked_until
+        });
+      }
+
+      const exists = await pool.query(
+        'SELECT 1 FROM users WHERE document_hash = $1 AND deleted_at IS NULL LIMIT 1',
+        [docHash]
+      );
+      if (exists.rows.length) {
+        return res.status(409).json({ valid: false, exists: true, error: 'Já existe um cadastro com este CPF/CNPJ.' });
+      }
+      return res.json({ valid: true, exists: false });
     }
 
-    const isDriver = normalizedRole === 'driver';
-    if (isDriver && (!facialPhotoBase64 || !transportPhotoBase64 || !bikeType || !bikeColor)) {
+    return res.status(400).json({ valid: false, error: 'Tipo de validação inválido.' });
+  } catch (err) {
+    console.error('[validate]', err);
+    return res.status(500).json({ valid: false, error: 'Erro ao validar dados.' });
+  }
+});
+
+// ============================================================================
+// Auth: Register & Login (Unified for iOS SwiftUI + Web Portal)
+// ============================================================================
+app.post('/api/auth/register', authLimiter, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const rawRole = String(body.role || '').trim().toLowerCase();
+    if (!['store', 'cyclist', 'driver'].includes(rawRole)) {
+      return res.status(400).json({ error: 'Tipo de conta inválido. Escolha loja ou ciclista.' });
+    }
+    const dbRole = rawRole === 'store' ? 'store' : 'driver';
+    const isDriver = dbRole === 'driver';
+
+    const displayName = String(body.fullName || body.name || '').trim();
+    if (displayName.length < 3) {
+      return res.status(400).json({ error: 'Informe seu nome completo.' });
+    }
+
+    const storeName = body.storeName ? String(body.storeName).trim() : null;
+    if (dbRole === 'store' && (!storeName || storeName.length < 2)) {
+      return res.status(400).json({ error: 'Informe o nome da loja.' });
+    }
+
+    const rawContact = String(body.contact || body.email || body.phone || '').trim();
+    const cleanEmailInput = String(body.email || body.contact || '').trim().toLowerCase();
+    const phoneDigits = String(body.phone || rawContact).replace(/\D/g, '');
+    const emailValid = isValidEmail(cleanEmailInput);
+    const phoneValid = !cleanEmailInput.includes('@') && isValidPhoneDigits(phoneDigits);
+
+    if (!emailValid && !phoneValid) {
+      return res.status(400).json({ error: 'Informe um e-mail válido ou telefone com DDD.' });
+    }
+    const canonicalEmail = emailValid ? cleanEmailInput : `${phoneDigits}@phone.giro.local`;
+
+    const docDigits = String(body.document || body.cpf || '').replace(/\D/g, '');
+    const docValid = isDriver
+      ? isValidCPF(docDigits)
+      : (docDigits.length === 11 && isValidCPF(docDigits)) ||
+        (docDigits.length === 14 && isValidCNPJ(docDigits));
+
+    if (!docValid) {
+      return res.status(400).json({
+        error: isDriver ? 'CPF inválido.' : 'CPF ou CNPJ inválido.'
+      });
+    }
+
+    const password = String(body.password || '');
+    if (password.length < 8) {
+      return res.status(400).json({ error: 'A senha precisa ter pelo menos 8 caracteres.' });
+    }
+
+    if (body.lgpdConsent === false) {
+      return res.status(400).json({ error: 'É necessário aceitar a Política de Privacidade (LGPD).' });
+    }
+
+    // Check bike/facial fields if driver provided camera payload
+    const hasVerificationPayload = Boolean(
+      body.facialPhotoBase64 || body.transportPhotoBase64 || body.bikeType || body.bikeColor
+    );
+    if (isDriver && hasVerificationPayload && (!body.facialPhotoBase64 || !body.transportPhotoBase64 || !body.bikeType || !body.bikeColor)) {
       return res.status(400).json({
         error: 'Ciclistas precisam informar tipo e cor da bicicleta, foto da bike e reconhecimento facial.'
       });
     }
 
+    const docHash = hashDocument(docDigits);
+
+    // 1. Enforce 90-day CPF retention block if previously rejected
+    const blocked = await pool.query(
+      `SELECT rejection_reason, blocked_until
+       FROM users
+       WHERE document_hash = $1
+         AND verification_status = 'reprovado'
+         AND blocked_until > NOW()
+         AND deleted_at IS NULL
+       ORDER BY blocked_until DESC
+       LIMIT 1`,
+      [docHash]
+    );
+    if (blocked.rows.length) {
+      return res.status(403).json({
+        error: 'CPF retido por 90 dias após reprovação.',
+        rejection_reason: blocked.rows[0].rejection_reason,
+        blocked_until: blocked.rows[0].blocked_until
+      });
+    }
+
+    // 2. Duplicate account check (email, contact, phone, document_hash)
+    const existing = await pool.query(
+      `SELECT id, email, phone, document_hash
+       FROM users
+       WHERE deleted_at IS NULL
+         AND (LOWER(email) = $1 OR document_hash = $2 OR ($3 <> '' AND phone = $3))
+       LIMIT 1`,
+      [canonicalEmail, docHash, phoneDigits]
+    );
+    if (existing.rows.length) {
+      const row = existing.rows[0];
+      if (row.document_hash === docHash) {
+        return res.status(409).json({ error: 'Já existe um cadastro com este CPF/CNPJ.' });
+      }
+      return res.status(409).json({ error: 'Já existe um cadastro com este e-mail/contato.' });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const docEncrypted = encryptPII(docDigits);
+    const cpfMasked = maskDocumentDigits(docDigits);
+    const ip = getClientIp(req);
+
+    const bikeType = body.bikeType ? String(body.bikeType).trim() : null;
+    const bikeColor = body.bikeColor ? String(body.bikeColor).trim() : null;
+    const bikeModel = isDriver
+      ? ([bikeType, bikeColor].filter(Boolean).join(' · ') || String(body.bikeModel || 'Bicicleta urbana').trim())
+      : null;
     const initialStatus = isDriver ? 'em_analise' : 'aprovado';
-    const passwordHash = await bcrypt.hash(password, 10);
 
     const { rows } = await pool.query(
       `INSERT INTO users (
-         role, full_name, store_name, store_address, cpf, contact, email, password_hash,
-         transport_type, bike_type, bike_color, facial_photo_base64, transport_photo_base64,
-         verification_status
+         role, full_name, store_name, store_address, cpf_masked, document_hash, document_encrypted,
+         contact, email, phone, password_hash, transport_type, bike_type, bike_color, bike_model,
+         facial_photo_base64, transport_photo_base64, verification_status, lgpd_consent_ip
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
        RETURNING *`,
       [
-        normalizedRole,
-        fullName.trim(),
-        storeName ? String(storeName).trim() : null,
-        storeAddress ? String(storeAddress).trim() : null,
-        cpf.trim(),
-        rawContact,
-        normalizedEmail,
+        dbRole,
+        displayName,
+        dbRole === 'store' ? storeName : null,
+        dbRole === 'store' ? String(body.storeAddress || '').trim() || null : null,
+        cpfMasked,
+        docHash,
+        docEncrypted,
+        rawContact || canonicalEmail,
+        canonicalEmail,
+        phoneValid ? phoneDigits : '',
         passwordHash,
-        transportType,
-        bikeType ? String(bikeType).trim() : null,
-        bikeColor ? String(bikeColor).trim() : null,
-        facialPhotoBase64 || null,
-        transportPhotoBase64 || null,
-        initialStatus
+        String(body.transportType || 'Bicicleta'),
+        bikeType,
+        bikeColor,
+        bikeModel,
+        body.facialPhotoBase64 || null,
+        body.transportPhotoBase64 || null,
+        initialStatus,
+        ip
       ]
     );
+
     const user = rows[0];
-    if (user.role === 'driver') {
-      const lat = -3.7885;
-      const lng = -38.4845;
-      const hex = h3.latLngToCell(lat, lng, H3_RESOLUTION);
-      const isApproved = user.verification_status === 'aprovado';
-      await pool.query(
-        `INSERT INTO driver_locations (driver_id, transport_type, lat, lng, geom, h3_index, is_online, is_available, plate_code)
-         VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography, $5, $6, $6, $7)
-         ON CONFLICT (driver_id) DO NOTHING`,
-        [
-          user.id,
-          transportType === 'Moto' ? 'Moto' : 'Bicicleta',
-          lat,
-          lng,
-          hex,
-          isApproved,
-          `${transportType === 'Moto' ? 'MOTO' : 'BIKE'}-${100 + user.id}`
-        ]
-      );
-      io.emit('admin:registration_created', { id: user.id, full_name: user.full_name, verification_status: user.verification_status });
+    await logLgpd(user.id, 'REGISTER_CONSENT', ip, { role: dbRole });
+
+    if (isDriver) {
+      const lat = -6.0462;
+      const lng = -38.4586;
+      await pool
+        .query(
+          `INSERT INTO driver_locations (driver_id, transport_type, lat, lng, geom, is_online, is_available, plate_code)
+           VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography, FALSE, $5, $6)
+           ON CONFLICT (driver_id) DO NOTHING`,
+          [user.id, 'Bicicleta', lat, lng, false, `BIKE-${100 + user.id}`]
+        )
+        .catch(() => {});
+
+      io.emit('admin:registration_created', {
+        id: user.id,
+        full_name: user.full_name,
+        verification_status: user.verification_status
+      });
     }
-    const token = jwt.sign({ id: user.id, role: user.role, email: user.email }, JWT_SECRET, { expiresIn: '30d' });
-    res.json({ token, user: serializeAuthUser(user) });
+
+    const token = signAccessToken({
+      id: user.id,
+      role: user.role,
+      email: user.email,
+      name: user.full_name
+    });
+    return res.status(201).json({ token, user: serializeUser(user) });
   } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ error: 'Este contato já está cadastrado.' });
-    res.status(500).json({ error: err.message });
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Já existe um cadastro com este e-mail ou CPF/CNPJ.' });
+    }
+    console.error('[register]', err);
+    return res.status(500).json({ error: 'Erro interno ao criar cadastro.' });
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', authLimiter, async (req, res) => {
   try {
-    const { email, contact, password } = req.body;
+    const { email, contact, password } = req.body || {};
     const identifier = String(email || contact || '').trim().toLowerCase();
-    const { rows } = await pool.query(
-      `SELECT * FROM users WHERE LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1 LIMIT 1`,
-      [identifier]
+    const digits = identifier.replace(/\D/g, '');
+    if (!identifier || !password) {
+      return res.status(400).json({ error: 'Informe e-mail/contato e senha.' });
+    }
+
+    const found = await pool.query(
+      `SELECT * FROM users
+       WHERE deleted_at IS NULL
+         AND (LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1 OR ($2 <> '' AND phone = $2))
+       LIMIT 1`,
+      [identifier, !identifier.includes('@') && digits.length >= 10 ? digits : '']
     );
-    if (!rows.length) return res.status(401).json({ error: 'Conta não encontrada.' });
-    const user = rows[0];
-    const ok = await bcrypt.compare(String(password || ''), user.password_hash);
-    if (!ok) return res.status(401).json({ error: 'Senha incorreta.' });
-    const token = jwt.sign({ id: user.id, role: user.role, email: user.email }, JWT_SECRET, { expiresIn: '30d' });
-    res.json({ token, user: serializeAuthUser(user) });
+    if (!found.rows.length) {
+      return res.status(401).json({ error: 'E-mail/contato ou senha incorretos.' });
+    }
+
+    const user = found.rows[0];
+    const ok = await bcrypt.compare(String(password), user.password_hash);
+    if (!ok) {
+      return res.status(401).json({ error: 'E-mail/contato ou senha incorretos.' });
+    }
+
+    await logLgpd(user.id, 'LOGIN_SUCCESS', getClientIp(req));
+    const token = signAccessToken({
+      id: user.id,
+      role: user.role,
+      email: user.email,
+      name: user.full_name
+    });
+
+    return res.json({ token, user: serializeUser(user) });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    console.error('[login]', err);
+    return res.status(500).json({ error: 'Erro interno ao fazer login.' });
   }
 });
 
@@ -370,30 +469,34 @@ app.get('/api/auth/status', async (req, res) => {
       return res.status(400).json({ error: 'Informe userId ou contact.' });
     }
     const { rows } = userId
-      ? await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [userId])
+      ? await pool.query('SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1', [userId])
       : await pool.query(
-          `SELECT * FROM users WHERE LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1 ORDER BY created_at DESC LIMIT 1`,
+          `SELECT * FROM users
+           WHERE deleted_at IS NULL AND (LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1)
+           ORDER BY created_at DESC LIMIT 1`,
           [contact]
         );
     if (!rows.length) return res.status(404).json({ error: 'Cadastro não encontrado.' });
-    res.json({ user: serializeAuthUser(rows[0]) });
+    res.json({ user: serializeUser(rows[0]) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// Admin — Análise de cadastros de ciclistas (reconhecimento facial + bike)
+// ============================================================================
+// Admin — Cyclist Analysis (Facial Recognition + Bike Photos + 90-Day Hold)
+// ============================================================================
 app.get('/api/admin/registrations', async (req, res) => {
   try {
     const statusFilter = req.query.status ? String(req.query.status) : null;
     const params = [];
-    let where = `WHERE role = 'driver'`;
+    let where = "WHERE deleted_at IS NULL AND role IN ('driver', 'cyclist')";
     if (statusFilter) {
       params.push(statusFilter);
-      where += ` AND verification_status = $1`;
+      where += ' AND verification_status = $1';
     }
     const { rows } = await pool.query(
-      `SELECT id, role, full_name, cpf, contact, email, bike_type, bike_color,
+      `SELECT id, role, full_name, cpf_masked AS cpf, contact, email, bike_type, bike_color,
               facial_photo_base64, transport_photo_base64,
               verification_status, rejection_reason, blocked_until, decided_at, created_at
        FROM users
@@ -416,16 +519,16 @@ app.post('/api/admin/registrations/:id/approve', async (req, res) => {
            rejection_reason = NULL,
            blocked_until = NULL,
            decided_at = NOW()
-       WHERE id = $1 AND role = 'driver'
+       WHERE id = $1 AND role IN ('driver', 'cyclist') AND deleted_at IS NULL
        RETURNING *`,
       [id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Ciclista não encontrado.' });
-    await pool.query(
-      `UPDATE driver_locations SET is_available = TRUE WHERE driver_id = $1`,
-      [id]
-    );
-    const user = serializeAuthUser(rows[0]);
+    await pool
+      .query('UPDATE driver_locations SET is_available = TRUE WHERE driver_id = $1', [id])
+      .catch(() => {});
+    const user = serializeUser(rows[0]);
+    await logLgpd(id, 'ADMIN_REGISTRATION_APPROVED', getClientIp(req));
     io.emit('driver:verification_updated', { userId: user.id, verification_status: 'aprovado' });
     res.json({ user });
   } catch (err) {
@@ -446,16 +549,16 @@ app.post('/api/admin/registrations/:id/reject', async (req, res) => {
            rejection_reason = $2,
            blocked_until = NOW() + INTERVAL '90 days',
            decided_at = NOW()
-       WHERE id = $1 AND role = 'driver'
+       WHERE id = $1 AND role IN ('driver', 'cyclist') AND deleted_at IS NULL
        RETURNING *`,
       [id, reason]
     );
     if (!rows.length) return res.status(404).json({ error: 'Ciclista não encontrado.' });
-    await pool.query(
-      `UPDATE driver_locations SET is_online = FALSE, is_available = FALSE WHERE driver_id = $1`,
-      [id]
-    );
-    const user = serializeAuthUser(rows[0]);
+    await pool
+      .query('UPDATE driver_locations SET is_online = FALSE, is_available = FALSE WHERE driver_id = $1', [id])
+      .catch(() => {});
+    const user = serializeUser(rows[0]);
+    await logLgpd(id, 'ADMIN_REGISTRATION_REJECTED', getClientIp(req), { reason });
     io.emit('driver:verification_updated', {
       userId: user.id,
       verification_status: 'reprovado',
@@ -468,264 +571,498 @@ app.post('/api/admin/registrations/:id/reject', async (req, res) => {
   }
 });
 
-// Mapbox Geocoding limpo (Rua + Número)
-app.get('/api/geocode/reverse', async (req, res) => {
-  const lat = Number(req.query.lat);
-  const lng = Number(req.query.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return res.status(400).json({ error: 'Coordenadas inválidas' });
-
-  if (MAPBOX_TOKEN) {
-    try {
-      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?types=address&language=pt&limit=1&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
-      const r = await fetch(url);
-      if (r.ok) {
-        const data = await r.json();
-        const feat = data.features?.[0];
-        const address = cleanStreetAndNumber(feat);
-        if (address) {
-          return res.json({ address, h3Index: h3.latLngToCell(lat, lng, H3_RESOLUTION) });
-        }
-      }
-    } catch (_) {}
-  }
-  res.json({ address: 'Av. Jose Milton De Morais, 329', h3Index: h3.latLngToCell(lat, lng, H3_RESOLUTION) });
-});
-
-app.get('/api/geocode/search', async (req, res) => {
-  const q = String(req.query.q || '').trim();
-  const lat = Number(req.query.lat || -3.7915);
-  const lng = Number(req.query.lng || -38.4860);
-  if (!q) return res.json({ items: [] });
-
-  if (MAPBOX_TOKEN) {
-    try {
-      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(q)}.json?country=br&proximity=${lng},${lat}&types=address,poi&language=pt&limit=5&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
-      const r = await fetch(url);
-      if (r.ok) {
-        const data = await r.json();
-        const items = (data.features || []).map((f) => {
-          const [fLng, fLat] = f.center || [lng, lat];
-          return {
-            title: cleanStreetAndNumber(f) || f.text,
-            subtitle: f.place_name || '',
-            lat: fLat,
-            lng: fLng,
-            distanceKm: Number(haversineKm(lat, lng, fLat, fLng).toFixed(1)),
-            h3Index: h3.latLngToCell(fLat, fLng, H3_RESOLUTION)
-          };
-        });
-        return res.json({ items });
-      }
-    } catch (_) {}
-  }
-  res.json({ items: [] });
-});
-
-// Lojas parceiras
-app.get('/api/partner-stores', async (_req, res) => {
-  const { rows } = await pool.query(`SELECT id, name, category, street, house_number, lat, lng, h3_index, eta_minutes, icon FROM partner_stores ORDER BY id`);
-  res.json({
-    stores: rows.map((s) => ({
-      ...s,
-      address: `${s.street}, ${s.house_number}`
-    }))
-  });
-});
-
-// Motoristas disponíveis (Bicicleta e Moto) próximos via H3 + PostGIS + Redis
-app.get('/api/drivers/nearby', async (req, res) => {
-  const lat = Number(req.query.lat || -3.7915);
-  const lng = Number(req.query.lng || -38.4860);
-  const hex = h3.latLngToCell(lat, lng, H3_RESOLUTION);
-  const ring = h3.gridDisk(hex, 3);
-
-  const { rows } = await pool.query(
-    `SELECT dl.driver_id, u.full_name, u.rating, dl.transport_type, dl.lat, dl.lng, dl.h3_index, dl.plate_code, dl.is_available
-     FROM driver_locations dl
-     JOIN users u ON u.id = dl.driver_id
-     WHERE dl.is_online = TRUE AND dl.is_available = TRUE`
-  );
-
-  res.json({
-    originH3: hex,
-    h3RingCount: ring.length,
-    drivers: rows.map((d) => ({
-      id: d.driver_id,
-      name: d.full_name,
-      rating: Number(d.rating),
-      transportType: d.transport_type,
-      lat: d.lat,
-      lng: d.lng,
-      h3Index: d.h3_index,
-      plateCode: d.plate_code,
-      isAvailable: d.is_available
-    }))
-  });
-});
-
-// Cotação completa: Mapbox Directions + H3 Hexagonal + Preço da Gasolina (Bike mais econômico vs Moto)
-app.post('/api/quote', async (req, res) => {
+// ============================================================================
+// Profile & Password Update
+// ============================================================================
+app.patch('/api/profile', authMiddleware, async (req, res) => {
   try {
-    const oLat = Number(req.body.originLat ?? -3.7915);
-    const oLng = Number(req.body.originLng ?? -38.4860);
-    const dLat = Number(req.body.destLat ?? -3.7765);
-    const dLng = Number(req.body.destLng ?? -38.4810);
+    const { name, fullName, storeName, storeAddress, bikeModel } = req.body || {};
+    const nextName = String(fullName || name || '').trim();
+    const updated = await pool.query(
+      `UPDATE users
+       SET full_name = COALESCE(NULLIF($2, ''), full_name),
+           store_name = COALESCE(NULLIF($3, ''), store_name),
+           store_address = COALESCE(NULLIF($4, ''), store_address),
+           bike_model = COALESCE(NULLIF($5, ''), bike_model)
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING *`,
+      [
+        req.user.sub,
+        nextName,
+        String(storeName || '').trim(),
+        String(storeAddress || '').trim(),
+        String(bikeModel || '').trim()
+      ]
+    );
+    if (!updated.rows.length) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    await logLgpd(req.user.sub, 'PROFILE_UPDATED', getClientIp(req));
+    res.json({ user: serializeUser(updated.rows[0]) });
+  } catch {
+    res.status(500).json({ error: 'Erro ao atualizar perfil.' });
+  }
+});
 
-    const [gasolinePrice, hexMetrics, bikeRoute, motoRoute] = await Promise.all([
-      getObservedGasolinePrice(),
-      getHexMetrics(oLat, oLng),
-      fetchMapboxRoute('cycling', oLat, oLng, dLat, dLng),
-      fetchMapboxRoute('driving', oLat, oLng, dLat, dLng)
-    ]);
+app.post('/api/auth/change-password', authMiddleware, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword || String(newPassword).length < 8) {
+      return res.status(400).json({ error: 'A nova senha deve ter pelo menos 8 caracteres.' });
+    }
+    const found = await pool.query(
+      'SELECT id, password_hash FROM users WHERE id = $1 AND deleted_at IS NULL',
+      [req.user.sub]
+    );
+    if (!found.rows.length) return res.status(404).json({ error: 'Usuário não encontrado.' });
 
-    const bikePricing = calculateDeliveryPricing(bikeRoute.distanceKm, bikeRoute.etaMinutes, 'Bicicleta', gasolinePrice, hexMetrics.surgeMultiplier);
-    const motoPricing = calculateDeliveryPricing(motoRoute.distanceKm, motoRoute.etaMinutes, 'Moto', gasolinePrice, hexMetrics.surgeMultiplier);
+    const ok = await bcrypt.compare(String(currentPassword), found.rows[0].password_hash);
+    if (!ok) return res.status(401).json({ error: 'A senha atual está incorreta.' });
+
+    const newHash = await bcrypt.hash(String(newPassword), 12);
+    await pool.query('UPDATE users SET password_hash = $2 WHERE id = $1', [req.user.sub, newHash]);
+    await logLgpd(req.user.sub, 'PASSWORD_CHANGED', getClientIp(req));
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Erro ao alterar senha.' });
+  }
+});
+
+// ============================================================================
+// LGPD Compliance Endpoints (Art. 18 — Transparência, Portabilidade, Exclusão)
+// ============================================================================
+app.get('/api/lgpd/policy', (_req, res) => {
+  res.json({
+    version: '1.0',
+    updatedAt: '2026-12-02',
+    controller: 'GIRO Entregas Locais',
+    purpose: 'Conectar lojas parceiras a ciclistas entregadores com rastreamento de entrega em tempo real e validação de segurança.',
+    security: [
+      'Senhas armazenadas exclusivamente com hash bcrypt (custo 12).',
+      'CPF e CNPJ criptografados em repouso com AES-256-GCM e verificados via hash salgado SHA-256.',
+      'Comunicação autenticada via JWT, cabeçalhos Helmet e proteção contra força bruta (rate limiting).'
+    ],
+    rights: [
+      'Confirmação e acesso aos dados (GET /api/lgpd/me/export)',
+      'Correção de dados incompletos ou desatualizados',
+      'Eliminação / anonimização definitiva da conta (DELETE /api/lgpd/me)'
+    ]
+  });
+});
+
+app.get('/api/lgpd/me/export', authMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT id, role, full_name, store_name, store_address, bike_type, bike_color, bike_model, email, phone, document_encrypted, cpf_masked, lgpd_consent_at, created_at FROM users WHERE id = $1 AND deleted_at IS NULL',
+      [req.user.sub]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Usuário não encontrado.' });
+
+    const row = result.rows[0];
+    const doc = row.document_encrypted ? decryptPII(row.document_encrypted) : '';
+    await logLgpd(row.id, 'LGPD_DATA_EXPORT', getClientIp(req));
 
     res.json({
-      fuelObserved: {
-        type: 'Gasolina Comum',
-        pricePerLiter: gasolinePrice,
-        source: 'ANP Observado'
-      },
-      hexagon: hexMetrics,
-      options: [
-        {
-          id: 'bike',
-          name: 'Entrega Bike',
-          transportType: 'Bicicleta',
-          distanceKm: bikeRoute.distanceKm,
-          etaMinutes: bikeRoute.etaMinutes,
-          priceBrl: bikePricing.priceBrl,
-          fuelCostBrl: bikePricing.fuelCostBrl,
-          isMostEconomical: true,
-          badge: 'Mais econômico',
-          coordinates: bikeRoute.coordinates
-        },
-        {
-          id: 'moto',
-          name: 'Entrega Moto',
-          transportType: 'Moto',
-          distanceKm: motoRoute.distanceKm,
-          etaMinutes: motoRoute.etaMinutes,
-          priceBrl: motoPricing.priceBrl,
-          fuelCostBrl: motoPricing.fuelCostBrl,
-          isMostEconomical: false,
-          badge: null,
-          coordinates: motoRoute.coordinates
-        }
-      ]
+      exportedAt: new Date().toISOString(),
+      account: {
+        id: row.id,
+        role: row.role,
+        name: row.full_name,
+        storeName: row.store_name,
+        storeAddress: row.store_address,
+        bikeModel: [row.bike_type, row.bike_color].filter(Boolean).join(' · ') || row.bike_model,
+        email: row.email,
+        phone: row.phone,
+        documentMasked: doc ? maskDocumentDigits(doc) : row.cpf_masked || '',
+        lgpdConsentAt: row.lgpd_consent_at,
+        createdAt: row.created_at
+      }
     });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+  } catch {
+    res.status(500).json({ error: 'Erro ao exportar dados.' });
   }
 });
 
-// Criar pedido real + notificar por Socket.IO
-app.post('/api/orders', async (req, res) => {
+app.delete('/api/lgpd/me', authMiddleware, async (req, res) => {
   try {
-    const {
-      userId = null,
-      originAddress,
-      originLat = -3.7915,
-      originLng = -38.4860,
-      destAddress,
-      destLat = -3.7765,
-      destLng = -3.7810,
-      transportType = 'Bicicleta',
-      distanceKm = 2.8,
-      etaMinutes = 8,
-      priceBrl = 9.94,
-      paymentMethod = 'Apple Pay',
-      confirmationCode = String(Math.floor(1000 + Math.random() * 9000))
-    } = req.body;
-
-    const originH3 = h3.latLngToCell(Number(originLat), Number(originLng), H3_RESOLUTION);
-    const destH3 = h3.latLngToCell(Number(destLat), Number(destLng), H3_RESOLUTION);
-    const gasolinePrice = await getObservedGasolinePrice();
-
-    // Seleciona entregador disponível do tipo escolhido
-    const { rows: drivers } = await pool.query(
-      `SELECT dl.driver_id, u.full_name, u.rating, dl.plate_code, dl.lat, dl.lng
-       FROM driver_locations dl
-       JOIN users u ON u.id = dl.driver_id
-       WHERE dl.is_online = TRUE AND dl.is_available = TRUE AND dl.transport_type = $1
-       LIMIT 1`,
-      [transportType]
+    const anonEmail = `deleted_${req.user.sub}@anon.giro.local`;
+    const anonHash = hashDocument(`deleted_${req.user.sub}_${Date.now()}`);
+    await pool.query(
+      `UPDATE users
+       SET full_name = 'Usuário Anonimizado',
+           store_name = NULL,
+           store_address = NULL,
+           contact = NULL,
+           email = $2,
+           phone = NULL,
+           cpf_masked = '',
+           document_hash = $3,
+           document_encrypted = '',
+           facial_photo_base64 = NULL,
+           transport_photo_base64 = NULL,
+           avatar_url = NULL,
+           deleted_at = NOW()
+       WHERE id = $1`,
+      [req.user.sub, anonEmail, anonHash]
     );
-    const driver = drivers[0] || null;
-
-    const { rows } = await pool.query(
-      `INSERT INTO orders (user_id, driver_id, origin_address, origin_lat, origin_lng, origin_h3, dest_address, dest_lat, dest_lng, dest_h3, transport_type, distance_km, eta_minutes, fuel_price_used, price_brl, payment_method, confirmation_code, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'driver_assigned')
-       RETURNING *`,
-      [userId, driver?.driver_id || null, originAddress, originLat, originLng, originH3, destAddress, destLat, destLng, destH3, transportType, distanceKm, etaMinutes, gasolinePrice, priceBrl, paymentMethod, confirmationCode]
-    );
-    const order = rows[0];
-    await pool.query(`INSERT INTO order_events (order_id, status, note) VALUES ($1, 'driver_assigned', 'Entregador conectado via H3 + Socket.IO')`, [order.id]);
-    await redis.set(`order:${order.id}:status`, 'driver_assigned', 'EX', 3600);
-
-    io.emit('order:update', { orderId: order.id, status: 'driver_assigned', driver });
-    res.json({ order, driver });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    await logLgpd(req.user.sub, 'LGPD_ACCOUNT_ERASURE', getClientIp(req));
+    res.json({ ok: true, message: 'Conta excluída e dados anonimizados conforme LGPD.' });
+  } catch {
+    res.status(500).json({ error: 'Erro ao excluir conta.' });
   }
 });
 
-// Endpoints do Lojista (listar envios e confirmar entrega com código)
-app.get('/api/merchant/orders', async (_req, res) => {
+// ============================================================================
+// Ratings API (Server-Side Average)
+// ============================================================================
+app.post('/api/ratings', async (req, res) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT o.*, u.full_name AS driver_name
-       FROM orders o
-       LEFT JOIN users u ON u.id = o.driver_id
-       ORDER BY o.created_at DESC
-       LIMIT 50`
+    const { driverId, stars, note, deliveryId } = req.body || {};
+    const numStars = Number(stars);
+    if (!driverId || !Number.isInteger(numStars) || numStars < 1 || numStars > 5) {
+      return res.status(400).json({ error: 'Nota inválida (use 1 a 5 estrelas).' });
+    }
+    await pool.query(
+      'INSERT INTO driver_ratings (delivery_id, driver_id, stars, note) VALUES ($1, $2, $3, $4)',
+      [deliveryId || null, String(driverId), numStars, String(note || '').slice(0, 200)]
     );
-    res.json({ orders: rows });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+    const stats = await pool.query(
+      'SELECT ROUND(AVG(stars)::numeric, 1) AS avg, COUNT(*)::int AS count FROM driver_ratings WHERE driver_id = $1',
+      [String(driverId)]
+    );
+    res.status(201).json(stats.rows[0]);
+  } catch {
+    res.status(500).json({ error: 'Erro ao salvar avaliação.' });
   }
 });
 
-app.post('/api/merchant/orders/:id/confirm', async (req, res) => {
-  try {
-    const orderId = Number(req.params.id);
-    const code = String(req.body?.code || '').trim();
-    const { rows } = await pool.query(`SELECT * FROM orders WHERE id = $1 LIMIT 1`, [orderId]);
-    if (!rows.length) return res.status(404).json({ error: 'Pedido não encontrado.' });
-    if (rows[0].confirmation_code !== code) return res.status(400).json({ error: 'Código de confirmação incorreto.' });
+// ============================================================================
+// Real-Time Socket.IO + Redis Geospatial Dispatch (Zero Delay)
+// ============================================================================
+const REDIS_ONLINE_GEO_KEY = 'giro:drivers:online';
+const onlineDrivers = new Map();
+const activeDeliveries = new Map();
 
-    const { rows: updated } = await pool.query(
-      `UPDATE orders SET status = 'delivered' WHERE id = $1 RETURNING *`,
-      [orderId]
-    );
-    await pool.query(`INSERT INTO order_events (order_id, status, note) VALUES ($1, 'delivered', 'Código confirmado na entrega')`, [orderId]);
-    await redis.set(`order:${orderId}:status`, 'delivered', 'EX', 3600);
-    io.emit('order:update', { orderId, status: 'delivered' });
-    res.json({ order: updated[0] });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ==================== SOCKET.IO REAL-TIME ====================
+function broadcastOnlineCount() {
+  const freeCount = Array.from(onlineDrivers.values()).filter((d) => !d.busy).length;
+  io.emit('drivers:online_count', { count: freeCount });
+}
 
 io.on('connection', (socket) => {
-  socket.on('driver:location', async (payload) => {
-    const { driverId, lat, lng, transportType = 'Bicicleta' } = payload || {};
-    if (!driverId || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
-    const hex = h3.latLngToCell(lat, lng, H3_RESOLUTION);
-    await pool.query(
-      `UPDATE driver_locations SET lat = $1, lng = $2, geom = ST_SetSRID(ST_MakePoint($2, $1), 4326)::geography, h3_index = $3, updated_at = NOW() WHERE driver_id = $4`,
-      [lat, lng, hex, driverId]
-    );
-    await redis.geoadd('drivers:geo', lng, lat, String(driverId));
-    io.emit('drivers:moved', { driverId, lat, lng, h3Index: hex, transportType });
+  socket.on('driver:online', async (payload = {}) => {
+    const driverId = String(payload.driverId || `driver-${socket.id.slice(0, 6)}`);
+    const lat = Number(payload.lat ?? -6.0462);
+    const lng = Number(payload.lng ?? -38.4586);
+
+    socket.data.role = 'cyclist';
+    socket.data.driverId = driverId;
+    socket.join(`driver:${driverId}`);
+
+    onlineDrivers.set(driverId, {
+      socketId: socket.id,
+      driverId,
+      name: String(payload.name || 'Mateus Silva'),
+      bikeModel: String(payload.bikeModel || 'Bicicleta urbana'),
+      photo: payload.photo || '',
+      rating: payload.rating || '4,9',
+      lat,
+      lng,
+      busy: false
+    });
+
+    try {
+      await redis.geoadd(REDIS_ONLINE_GEO_KEY, lng, lat, driverId);
+    } catch {
+      // Continue with in-memory fallback
+    }
+
+    broadcastOnlineCount();
+    socket.emit('driver:online_ack', { driverId, online: true });
+
+    for (const del of activeDeliveries.values()) {
+      if (del.status === 'searching') {
+        socket.emit('delivery:offer', del);
+      }
+    }
+  });
+
+  socket.on('driver:offline', async () => {
+    const driverId = socket.data.driverId;
+    if (!driverId) return;
+    onlineDrivers.delete(driverId);
+    try {
+      await redis.zrem(REDIS_ONLINE_GEO_KEY, driverId);
+    } catch {}
+    broadcastOnlineCount();
+  });
+
+  socket.on('driver:location', async (payload = {}) => {
+    const driverId = socket.data.driverId;
+    if (!driverId) return;
+    const lat = Number(payload.lat);
+    const lng = Number(payload.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    const d = onlineDrivers.get(driverId);
+    if (d) {
+      d.lat = lat;
+      d.lng = lng;
+    }
+    try {
+      await redis.geoadd(REDIS_ONLINE_GEO_KEY, lng, lat, driverId);
+    } catch {}
+
+    if (payload.deliveryId && activeDeliveries.has(payload.deliveryId)) {
+      const del = activeDeliveries.get(payload.deliveryId);
+      io.to(del.storeSocketId).emit('delivery:rider_location', {
+        deliveryId: payload.deliveryId,
+        lat,
+        lng,
+        heading: Number(payload.heading || 0)
+      });
+    }
+  });
+
+  socket.on('store:request_delivery', async (payload = {}) => {
+    const code = String(payload.code || Math.floor(1000 + Math.random() * 9000)).replace(/\D/g, '').slice(0, 4);
+    const deliveryId = `del-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+    const pickup = payload.pickup || [-38.4586, -6.0462];
+    const dropoff = payload.dropoff || [-38.4556, -6.0432];
+
+    const delivery = {
+      deliveryId,
+      code,
+      storeName: String(payload.storeName || 'Loja Parceira'),
+      clientName: String(payload.clientName || 'Cliente'),
+      clientWhatsapp: String(payload.clientWhatsapp || '').replace(/\D/g, ''),
+      pickupAddr: String(payload.pickupAddr || 'Loja'),
+      dropoffAddr: String(payload.dropoffAddr || 'Endereço da cliente'),
+      pickup,
+      dropoff,
+      km: Number(payload.km || 1.2),
+      value: Number(payload.value || 5.5),
+      payment: String(payload.payment || 'Pix'),
+      status: 'searching',
+      storeSocketId: socket.id,
+      driverSocketId: null,
+      driverId: null
+    };
+
+    activeDeliveries.set(deliveryId, delivery);
+
+    pool
+      .query(
+        `INSERT INTO deliveries (confirmation_code, store_name, client_name, client_whatsapp, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng, distance_km, fare_brl, payment_method, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'searching')`,
+        [
+          code,
+          delivery.storeName,
+          delivery.clientName,
+          delivery.clientWhatsapp,
+          delivery.pickupAddr,
+          pickup[1],
+          pickup[0],
+          delivery.dropoffAddr,
+          dropoff[1],
+          dropoff[0],
+          delivery.km,
+          delivery.value,
+          delivery.payment
+        ]
+      )
+      .catch(() => {});
+
+    let targetDrivers = [];
+    try {
+      const nearbyIds = await redis.geosearch(
+        REDIS_ONLINE_GEO_KEY,
+        'FROMLONLAT',
+        pickup[0],
+        pickup[1],
+        'BYRADIUS',
+        5,
+        'km',
+        'ASC'
+      );
+      targetDrivers = nearbyIds
+        .map((id) => onlineDrivers.get(id))
+        .filter((d) => d && !d.busy);
+    } catch {
+      targetDrivers = [];
+    }
+
+    if (!targetDrivers.length) {
+      targetDrivers = Array.from(onlineDrivers.values()).filter((d) => !d.busy);
+    }
+
+    socket.emit('store:search_started', {
+      deliveryId,
+      code,
+      notifiedDrivers: targetDrivers.length
+    });
+
+    targetDrivers.forEach((driver) => {
+      io.to(driver.socketId).emit('delivery:offer', delivery);
+    });
+  });
+
+  socket.on('store:cancel_search', ({ deliveryId } = {}) => {
+    const del = activeDeliveries.get(deliveryId);
+    if (!del || del.status !== 'searching') return;
+    activeDeliveries.delete(deliveryId);
+    io.emit('delivery:offer_expired', { deliveryId });
+  });
+
+  socket.on('driver:accept_delivery', async ({ deliveryId } = {}) => {
+    const driverId = socket.data.driverId;
+    const delivery = activeDeliveries.get(deliveryId);
+    const driver = onlineDrivers.get(driverId);
+    if (!delivery || !driver || delivery.status !== 'searching') {
+      socket.emit('delivery:offer_expired', { deliveryId });
+      return;
+    }
+
+    const lock = await redis.set(`giro:lock:${deliveryId}`, driverId, 'EX', 60, 'NX').catch(() => 'OK');
+    if (!lock) {
+      socket.emit('delivery:offer_expired', { deliveryId });
+      return;
+    }
+
+    delivery.status = 'accepted';
+    delivery.driverId = driverId;
+    delivery.driverSocketId = socket.id;
+    driver.busy = true;
+    broadcastOnlineCount();
+
+    io.to(delivery.storeSocketId).emit('delivery:accepted', {
+      deliveryId,
+      code: delivery.code,
+      driver: {
+        id: driver.driverId,
+        name: driver.name,
+        bikeModel: driver.bikeModel,
+        photo: driver.photo,
+        rating: driver.rating,
+        lat: driver.lat,
+        lng: driver.lng
+      }
+    });
+
+    socket.broadcast.emit('delivery:offer_taken', { deliveryId });
+  });
+
+  socket.on('driver:arrived_store', ({ deliveryId } = {}) => {
+    const delivery = activeDeliveries.get(deliveryId);
+    if (!delivery) return;
+    delivery.status = 'arrived';
+    io.to(delivery.storeSocketId).emit('delivery:arrived_store', { deliveryId });
+  });
+
+  socket.on('driver:start_delivery', ({ deliveryId } = {}) => {
+    const delivery = activeDeliveries.get(deliveryId);
+    if (!delivery) return;
+    delivery.status = 'out_for_delivery';
+    io.to(delivery.storeSocketId).emit('delivery:started', { deliveryId });
+  });
+
+  socket.on('driver:complete_delivery', ({ deliveryId, code } = {}) => {
+    const delivery = activeDeliveries.get(deliveryId);
+    if (!delivery) return;
+    if (String(code || '').replace(/\D/g, '') !== String(delivery.code)) {
+      socket.emit('delivery:code_error', { deliveryId, error: 'Código incorreto.' });
+      return;
+    }
+    delivery.status = 'delivered';
+    const driver = onlineDrivers.get(delivery.driverId);
+    if (driver) driver.busy = false;
+    broadcastOnlineCount();
+
+    io.to(delivery.storeSocketId).emit('delivery:completed', { deliveryId });
+    socket.emit('delivery:completed_ack', { deliveryId });
+    activeDeliveries.delete(deliveryId);
+  });
+
+  socket.on('disconnect', async () => {
+    const driverId = socket.data.driverId;
+    if (driverId && onlineDrivers.get(driverId)?.socketId === socket.id) {
+      onlineDrivers.delete(driverId);
+      try {
+        await redis.zrem(REDIS_ONLINE_GEO_KEY, driverId);
+      } catch {}
+      broadcastOnlineCount();
+    }
   });
 });
 
-ensureSchema().finally(() => {
-  server.listen(PORT, () => {
-    console.log(`EntregaLeve API + Socket.IO + Redis + PostGIS + H3 running on port ${PORT}`);
-  });
+// ============================================================================
+// Seed Initial Accounts from Server Environment (Never in Client Bundle)
+// ============================================================================
+async function seedInitialAccounts() {
+  const seeds = [
+    {
+      role: 'admin',
+      name: 'Administrador GIRO',
+      email: process.env.ADMIN_SEED_EMAIL,
+      password: process.env.ADMIN_SEED_PASS,
+      doc: '11144477735'
+    },
+    {
+      role: 'store',
+      name: 'Responsável da Loja',
+      storeName: 'Minha Loja',
+      storeAddress: 'Av. Paulista, 1374 — São Paulo',
+      email: process.env.STORE_SEED_EMAIL,
+      password: process.env.STORE_SEED_PASS,
+      doc: '52998224725'
+    },
+    {
+      role: 'driver',
+      name: 'Mateus Silva',
+      bikeType: 'Bicicleta Urbana',
+      bikeColor: 'Preta',
+      bikeModel: 'Bicicleta Urbana · Preta',
+      email: process.env.DRIVER_SEED_EMAIL,
+      password: process.env.DRIVER_SEED_PASS,
+      doc: '39053344705'
+    }
+  ];
+
+  for (const s of seeds) {
+    if (!s.email || !s.password) continue;
+    const cleanEmail = String(s.email).trim().toLowerCase();
+    const exists = await pool.query('SELECT 1 FROM users WHERE email = $1 LIMIT 1', [cleanEmail]);
+    if (exists.rows.length) continue;
+
+    const passHash = await bcrypt.hash(String(s.password), 10);
+    await pool.query(
+      `INSERT INTO users (
+         role, full_name, store_name, store_address, cpf_masked, document_hash, document_encrypted,
+         contact, email, bike_type, bike_color, bike_model, password_hash, verification_status
+       )
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'aprovado')
+       ON CONFLICT DO NOTHING`,
+      [
+        s.role,
+        s.name,
+        s.storeName || null,
+        s.storeAddress || null,
+        maskDocumentDigits(s.doc),
+        hashDocument(s.doc),
+        encryptPII(s.doc),
+        cleanEmail,
+        cleanEmail,
+        s.bikeType || null,
+        s.bikeColor || null,
+        s.bikeModel || null,
+        passHash
+      ]
+    );
+  }
+}
+
+server.listen(PORT, '0.0.0.0', async () => {
+  try {
+    await seedInitialAccounts();
+  } catch (err) {
+    console.warn('[seed] skipped:', err.message);
+  }
+  console.log(`[GIRO API] Running securely on port ${PORT} (PostgreSQL + Redis + Socket.IO)`);
 });
