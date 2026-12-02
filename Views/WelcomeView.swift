@@ -8,10 +8,12 @@ struct WelcomeView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            // Mapbox 3D Background (Navigation Night + 3D Buildings)
+            // Fixed 3D Buildings Showcase Map (Does not jump to user location)
             GiroMapboxView(
-                coordinate: permissions.userCoordinate,
-                interactive: false
+                coordinate: nil,
+                interactive: false,
+                showOriginMarker: false,
+                animateInitialZoom: false
             )
             .ignoresSafeArea()
 

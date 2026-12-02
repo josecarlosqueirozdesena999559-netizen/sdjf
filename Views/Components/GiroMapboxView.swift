@@ -16,6 +16,8 @@ enum GiroMapboxConfig {
 struct GiroMapboxView: UIViewRepresentable {
     var coordinate: CLLocationCoordinate2D?
     var interactive: Bool = false
+    var showOriginMarker: Bool = true
+    var animateInitialZoom: Bool = true
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -35,7 +37,13 @@ struct GiroMapboxView: UIViewRepresentable {
         let initial = coordinate ?? GiroMapboxConfig.defaultCoordinate
         context.coordinator.lastCoordinate = initial
         webView.loadHTMLString(
-            Self.buildHTML(lat: initial.latitude, lng: initial.longitude, interactive: interactive),
+            Self.buildHTML(
+                lat: initial.latitude,
+                lng: initial.longitude,
+                interactive: interactive,
+                showOriginMarker: showOriginMarker,
+                animateInitialZoom: animateInitialZoom
+            ),
             baseURL: URL(string: "https://api.mapbox.com")
         )
         return webView
@@ -57,10 +65,21 @@ struct GiroMapboxView: UIViewRepresentable {
         var lastCoordinate: CLLocationCoordinate2D?
     }
 
-    private static func buildHTML(lat: Double, lng: Double, interactive: Bool) -> String {
+    private static func buildHTML(
+        lat: Double,
+        lng: Double,
+        interactive: Bool,
+        showOriginMarker: Bool,
+        animateInitialZoom: Bool
+    ) -> String {
         let token = GiroMapboxConfig.accessToken
         let style = GiroMapboxConfig.styleURL
         let interactiveFlag = interactive ? "true" : "false"
+        let showPinFlag = showOriginMarker ? "true" : "false"
+        let startZoom = animateInitialZoom ? "12.2" : "16.0"
+        let startPitch = animateInitialZoom ? "0" : "56"
+        let startBearing = animateInitialZoom ? "0" : "-16"
+        let animateFlag = animateInitialZoom ? "true" : "false"
 
         return """
         <!DOCTYPE html>
@@ -121,19 +140,22 @@ struct GiroMapboxView: UIViewRepresentable {
                 container: "map",
                 style: "\(style)",
                 center: [\(lng), \(lat)],
-                zoom: 12.2,
-                pitch: 0,
-                bearing: 0,
+                zoom: \(startZoom),
+                pitch: \(startPitch),
+                bearing: \(startBearing),
                 interactive: \(interactiveFlag),
                 antialias: true
               });
 
-              const originEl = document.createElement("div");
-              originEl.className = "giro-origin-wrap";
-              originEl.innerHTML = '<span class="giro-origin-pulse"></span><span class="giro-origin-dot"></span>';
-              const originMarker = new mapboxgl.Marker({ element: originEl, anchor: "center" })
-                .setLngLat([\(lng), \(lat)])
-                .addTo(map);
+              let originMarker = null;
+              if (\(showPinFlag)) {
+                const originEl = document.createElement("div");
+                originEl.className = "giro-origin-wrap";
+                originEl.innerHTML = '<span class="giro-origin-pulse"></span><span class="giro-origin-dot"></span>';
+                originMarker = new mapboxgl.Marker({ element: originEl, anchor: "center" })
+                  .setLngLat([\(lng), \(lat)])
+                  .addTo(map);
+              }
 
               map.on("load", () => {
                 const layers = map.getStyle().layers || [];
@@ -155,20 +177,21 @@ struct GiroMapboxView: UIViewRepresentable {
                   }, labelLayerId);
                 }
 
-                // Smooth cinematic 3D zoom-in on startup (matching web)
-                map.flyTo({
-                  center: [\(lng), \(lat)],
-                  zoom: 16.4,
-                  pitch: 56,
-                  bearing: -16,
-                  speed: 1.05,
-                  curve: 1.35,
-                  essential: true
-                });
+                if (\(animateFlag)) {
+                  map.flyTo({
+                    center: [\(lng), \(lat)],
+                    zoom: 16.4,
+                    pitch: 56,
+                    bearing: -16,
+                    speed: 1.05,
+                    curve: 1.35,
+                    essential: true
+                  });
+                }
               });
 
               window.giroFlyTo = function(newLng, newLat) {
-                originMarker.setLngLat([newLng, newLat]);
+                if (originMarker) originMarker.setLngLat([newLng, newLat]);
                 map.flyTo({
                   center: [newLng, newLat],
                   zoom: 16.4,
