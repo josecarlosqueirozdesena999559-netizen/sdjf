@@ -121,9 +121,9 @@ struct GiroMapboxView: UIViewRepresentable {
                 container: "map",
                 style: "\(style)",
                 center: [\(lng), \(lat)],
-                zoom: 15.6,
-                pitch: 55,
-                bearing: -16,
+                zoom: 12.2,
+                pitch: 0,
+                bearing: 0,
                 interactive: \(interactiveFlag),
                 antialias: true
               });
@@ -154,11 +154,30 @@ struct GiroMapboxView: UIViewRepresentable {
                     }
                   }, labelLayerId);
                 }
+
+                // Smooth cinematic 3D zoom-in on startup (matching web)
+                map.flyTo({
+                  center: [\(lng), \(lat)],
+                  zoom: 16.4,
+                  pitch: 56,
+                  bearing: -16,
+                  speed: 1.05,
+                  curve: 1.35,
+                  essential: true
+                });
               });
 
               window.giroFlyTo = function(newLng, newLat) {
                 originMarker.setLngLat([newLng, newLat]);
-                map.flyTo({ center: [newLng, newLat], zoom: 16.0, pitch: 55, bearing: -16, duration: 1100 });
+                map.flyTo({
+                  center: [newLng, newLat],
+                  zoom: 16.4,
+                  pitch: 56,
+                  bearing: -16,
+                  speed: 1.05,
+                  curve: 1.35,
+                  essential: true
+                });
               };
             }
           </script>

@@ -7,8 +7,8 @@ enum StoreTab: String, CaseIterable {
 
     var systemImage: String {
         switch self {
-        case .inicio: return "house.fill"
-        case .entregas: return "point.topleft.down.curvedto.point.bottomright.up.fill"
+        case .inicio: return "map.fill"
+        case .entregas: return "shippingbox.fill"
         }
     }
 }
@@ -54,13 +54,15 @@ struct StoreMainView: View {
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: tab.systemImage)
-                                .font(.system(size: 20, weight: .semibold))
+                                .symbolRenderingMode(.hierarchical)
+                                .font(.system(size: 21, weight: .medium))
+                                .symbolEffect(.bounce, value: selectedTab == tab)
                             Text(tab.rawValue)
                                 .font(.giro(11, weight: .semibold))
                         }
                         .foregroundStyle(selectedTab == tab ? GiroColors.accent : GiroColors.textSecondary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 58)
+                        .frame(height: 60)
                     }
                 }
             }

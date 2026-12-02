@@ -28,7 +28,9 @@ targets:
         MAPBOX_ACCESS_TOKEN: "$(MAPBOX_ACCESS_TOKEN)"
         CFBundleDevelopmentRegion: "pt-BR"
         ITSAppUsesNonExemptEncryption: false
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: "LaunchBg"
+          UIImageName: "giro_logo"
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

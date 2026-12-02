@@ -275,11 +275,11 @@ struct LocationPermissionView: View {
 
             Spacer()
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
                 Image("illo_pin")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 78, height: 78)
+                    .frame(width: 112, height: 112)
 
                 Text("Ative sua localização")
                     .font(.giro(28, weight: .heavy))
@@ -295,7 +295,7 @@ struct LocationPermissionView: View {
             Spacer()
 
             VStack(spacing: 12) {
-                GiroPrimaryButton(title: "Permitir localização", systemImage: "location.fill") {
+                GiroPrimaryButton(title: "Permitir localização", systemImage: nil) {
                     permissions.requestLocationPermission {
                         auth.go(to: .permissionNotifications(isNewAccount: isNewAccount), forward: true)
                     }
@@ -334,11 +334,11 @@ struct NotificationPermissionView: View {
 
             Spacer()
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
                 Image("illo_bell")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 78, height: 78)
+                    .frame(width: 112, height: 112)
 
                 Text("Ative as notificações")
                     .font(.giro(28, weight: .heavy))
@@ -354,7 +354,7 @@ struct NotificationPermissionView: View {
             Spacer()
 
             VStack(spacing: 12) {
-                GiroPrimaryButton(title: "Ativar notificações", systemImage: "bell.fill") {
+                GiroPrimaryButton(title: "Ativar notificações", systemImage: nil) {
                     permissions.requestNotificationPermission {
                         auth.enterAppHome()
                     }

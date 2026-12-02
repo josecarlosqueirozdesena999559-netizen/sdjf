@@ -4,14 +4,14 @@ enum DriverTab: String, CaseIterable {
     case inicio = "Início"
     case corridas = "Corridas"
     case perfil = "Perfil"
-    case ajustes = "Ajustes"
+    case configuracoes = "Configurações"
 
     var systemImage: String {
         switch self {
-        case .inicio: return "location.fill"
-        case .corridas: return "clock.fill"
+        case .inicio: return "map.fill"
+        case .corridas: return "clock.badge.checkmark.fill"
         case .perfil: return "person.crop.circle.fill"
-        case .ajustes: return "gearshape.fill"
+        case .configuracoes: return "gearshape.2.fill"
         }
     }
 }
@@ -22,7 +22,6 @@ struct DriverMainView: View {
 
     @State private var selectedTab: DriverTab = .inicio
     @State private var isOnline = false
-    @State private var runnerOffset: CGFloat = -0.5
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,13 +29,15 @@ struct DriverMainView: View {
                 switch selectedTab {
                 case .inicio:
                     driverMapTab
-                case .corridas, .perfil, .ajustes:
+                case .corridas:
+                    DriverRidesView()
+                case .perfil, .configuracoes:
                     GiroColors.background.ignoresSafeArea()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Clean Native Bottom Tab Bar (Início, Corridas, Perfil, Ajustes)
+            // Clean Native Bottom Tab Bar (Modern iOS 17 Hierarchical SF Symbols)
             HStack(spacing: 0) {
                 ForEach(DriverTab.allCases, id: \.self) { tab in
                     Button {
@@ -45,13 +46,17 @@ struct DriverMainView: View {
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: tab.systemImage)
-                                .font(.system(size: 20, weight: .semibold))
+                                .symbolRenderingMode(.hierarchical)
+                                .font(.system(size: 21, weight: .medium))
+                                .symbolEffect(.bounce, value: selectedTab == tab)
                             Text(tab.rawValue)
-                                .font(.giro(11, weight: .semibold))
+                                .font(.giro(10.5, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                         .foregroundStyle(selectedTab == tab ? GiroColors.accent : GiroColors.textSecondary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 58)
+                        .frame(height: 60)
                     }
                 }
             }
@@ -76,19 +81,46 @@ struct DriverMainView: View {
             // Top Floating Bar
             VStack {
                 HStack(spacing: 10) {
-                    Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                            isOnline.toggle()
-                        }
-                    } label: {
+                    if isOnline {
                         HStack(spacing: 8) {
                             Circle()
-                                .fill(isOnline ? GiroColors.accent : GiroColors.textSecondary)
+                                .fill(GiroColors.accent)
                                 .frame(width: 9, height: 9)
-                                .shadow(color: isOnline ? GiroColors.accent : .clear, radius: 5)
-                            Text(isOnline ? "Disponível" : "Offline")
+                                .shadow(color: GiroColors.accent, radius: 5)
+                            Text("Online")
                                 .font(.giro(13, weight: .bold))
                                 .foregroundStyle(GiroColors.textPrimary)
+
+                            Rectangle()
+                                .fill(GiroColors.borderStrong)
+                                .frame(width: 1, height: 14)
+
+                            Button {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                                    isOnline = false
+                                }
+                            } label: {
+                                Text("Ficar offline")
+                                    .font(.giro(12.5, weight: .semibold))
+                                    .foregroundStyle(GiroColors.danger)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 40)
+                        .background(GiroColors.background.opacity(0.90))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(GiroColors.accent.opacity(0.55), lineWidth: 1)
+                        )
+                    } else {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(GiroColors.textSecondary)
+                                .frame(width: 9, height: 9)
+                            Text("Offline")
+                                .font(.giro(13, weight: .bold))
+                                .foregroundStyle(GiroColors.textSecondary)
                         }
                         .padding(.horizontal, 15)
                         .frame(height: 40)
@@ -96,7 +128,7 @@ struct DriverMainView: View {
                         .clipShape(Capsule())
                         .overlay(
                             Capsule()
-                                .stroke(isOnline ? GiroColors.accent.opacity(0.55) : GiroColors.borderStrong, lineWidth: 1)
+                                .stroke(GiroColors.borderStrong, lineWidth: 1)
                         )
                     }
 
@@ -129,58 +161,14 @@ struct DriverMainView: View {
                 Spacer()
             }
 
-            // Floating Uber-style Bottom Sheet (Offline -> Ficar disponível -> Aguardando)
-            VStack(alignment: .leading, spacing: 14) {
-                Capsule()
-                    .fill(Color.white.opacity(0.18))
-                    .frame(width: 38, height: 4)
-                    .frame(maxWidth: .infinity)
+            // Bottom Sheet ONLY when Offline (disappears completely when Online until a ride arrives)
+            if !isOnline {
+                VStack(alignment: .leading, spacing: 14) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.18))
+                        .frame(width: 38, height: 4)
+                        .frame(maxWidth: .infinity)
 
-                if isOnline {
-                    // Single Uber Running Line
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(Color.white.opacity(0.10))
-                                .frame(height: 3)
-
-                            Capsule()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [.clear, GiroColors.accent, .white, .clear],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                                .frame(width: geo.size.width * 0.42, height: 3)
-                                .offset(x: geo.size.width * runnerOffset)
-                        }
-                    }
-                    .frame(height: 3)
-                    .clipped()
-                    .onAppear {
-                        runnerOffset = -0.5
-                        withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: false)) {
-                            runnerOffset = 1.1
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Você está disponível")
-                            .font(.giro(19, weight: .heavy))
-                            .foregroundStyle(GiroColors.textPrimary)
-
-                        Text("Aguardando uma loja chamar entrega na sua região...")
-                            .font(.giro(13.5, weight: .regular))
-                            .foregroundStyle(GiroColors.textSecondary)
-                    }
-
-                    GiroSecondaryButton(title: "Ficar offline") {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                            isOnline = false
-                        }
-                    }
-                } else {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Você está offline")
                             .font(.giro(19, weight: .heavy))
@@ -191,25 +179,26 @@ struct DriverMainView: View {
                             .foregroundStyle(GiroColors.textSecondary)
                     }
 
-                    GiroPrimaryButton(title: "Ficar disponível", systemImage: "power") {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    GiroPrimaryButton(title: "Ficar disponível", systemImage: nil) {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                             isOnline = true
                         }
                     }
                 }
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, 18)
+                .background(Color(hex: 0x0E110E).opacity(0.96))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .stroke(GiroColors.borderStrong, lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.6), radius: 24, y: 8)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 14)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 10)
-            .padding(.bottom, 18)
-            .background(Color(hex: 0x0E110E).opacity(0.96))
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(GiroColors.borderStrong, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.6), radius: 24, y: 8)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 14)
         }
     }
 }
