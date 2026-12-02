@@ -486,6 +486,41 @@ app.get('/api/auth/status', async (req, res) => {
 // ============================================================================
 // Admin — Cyclist Analysis (Facial Recognition + Bike Photos + 90-Day Hold)
 // ============================================================================
+app.get('/api/admin/overview', async (_req, res) => {
+  try {
+    const [regsRes, storesRes, deliveriesRes] = await Promise.all([
+      pool.query(
+        `SELECT id, role, full_name, cpf_masked AS cpf, contact, email, bike_type, bike_color,
+                facial_photo_base64, transport_photo_base64,
+                verification_status, rejection_reason, blocked_until, decided_at, created_at
+         FROM users
+         WHERE deleted_at IS NULL AND role IN ('driver', 'cyclist')
+         ORDER BY created_at DESC`
+      ),
+      pool.query(
+        `SELECT id, role, full_name, store_name, store_address, cpf_masked AS cpf, contact, email, created_at
+         FROM users
+         WHERE deleted_at IS NULL AND role = 'store'
+         ORDER BY created_at DESC`
+      ),
+      pool.query(
+        `SELECT id, confirmation_code, store_name, client_name, dropoff_address, distance_km, fare_brl, status, created_at
+         FROM deliveries
+         ORDER BY created_at DESC
+         LIMIT 50`
+      )
+    ]);
+
+    res.json({
+      registrations: regsRes.rows,
+      stores: storesRes.rows,
+      deliveries: deliveriesRes.rows
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/admin/registrations', async (req, res) => {
   try {
     const statusFilter = req.query.status ? String(req.query.status) : null;
