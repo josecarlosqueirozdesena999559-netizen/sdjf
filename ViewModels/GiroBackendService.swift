@@ -31,8 +31,8 @@ final class GiroBackendService {
 
     private init() {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 8
-        config.timeoutIntervalForResource = 15
+        config.timeoutIntervalForRequest = 25
+        config.timeoutIntervalForResource = 45
         self.session = URLSession(configuration: config)
     }
 

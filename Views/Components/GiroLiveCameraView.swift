@@ -10,7 +10,7 @@ enum GiroBackgroundRemover {
 
     /// Removes background from a captured bicycle image using iOS 17 Vision instance segmentation.
     static func removeBackground(from image: UIImage) async -> UIImage {
-        let downscaled = resizeIfNeeded(image, maxDimension: 1080)
+        let downscaled = resizeIfNeeded(image, maxDimension: 640)
         guard let cgImage = downscaled.cgImage else { return downscaled }
 
         return await Task.detached(priority: .userInitiated) {
