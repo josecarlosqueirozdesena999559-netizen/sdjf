@@ -87,7 +87,7 @@ final class GiroBackendService {
             payload["facialPhotoBase64"] = "data:image/jpeg;base64,\(facialData.base64EncodedString())"
         }
         if let bikeData = account.bikePhotoData {
-            payload["transportPhotoBase64"] = "data:image/jpeg;base64,\(bikeData.base64EncodedString())"
+            payload["transportPhotoBase64"] = "data:image/png;base64,\(bikeData.base64EncodedString())"
         }
 
         do {

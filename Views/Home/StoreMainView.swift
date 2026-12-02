@@ -304,7 +304,7 @@ struct StoreMainView: View {
                         .foregroundStyle(GiroColors.textPrimary)
                 }
 
-                // Rider Info (Clean, No Heavy Box)
+                // Rider Info + Background-Removed Bicycle Photo (Clean, No Heavy Box)
                 HStack(spacing: 12) {
                     Image("illo_user")
                         .resizable()
@@ -322,14 +322,28 @@ struct StoreMainView: View {
                                 .font(.system(size: 11))
                                 .foregroundStyle(Color(hex: 0xFFC53D))
                             Text(
-                                "\(String(format: "%.1f", storeVM.riderAverageRating).replacingOccurrences(of: ".", with: ",")) (\(storeVM.riderRatingsCount)) · Bicicleta urbana"
+                                "\(String(format: "%.1f", storeVM.riderAverageRating).replacingOccurrences(of: ".", with: ",")) (\(storeVM.riderRatingsCount)) · \(storeVM.acceptedDriverBikeModel)"
                             )
                             .font(.giro(12.5, weight: .medium))
                             .foregroundStyle(GiroColors.textSecondary)
+                            .lineLimit(1)
                         }
                     }
 
-                    Spacer()
+                    Spacer(minLength: 4)
+
+                    Group {
+                        if let bikeCutout = storeVM.acceptedDriverBikeImage {
+                            Image(uiImage: bikeCutout)
+                                .resizable()
+                                .scaledToFit()
+                        } else {
+                            Image("illo_bike")
+                                .resizable()
+                                .scaledToFit()
+                        }
+                    }
+                    .frame(width: 64, height: 46)
 
                     if let waURL = storeVM.whatsappURL(for: delivery) {
                         Link(destination: waURL) {

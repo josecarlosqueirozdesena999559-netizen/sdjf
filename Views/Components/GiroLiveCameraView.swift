@@ -1,7 +1,134 @@
 import SwiftUI
 import AVFoundation
 import Vision
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import UIKit
+
+enum GiroBackgroundRemover {
+    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+    /// Removes background from a captured bicycle image using iOS 17 Vision instance segmentation.
+    static func removeBackground(from image: UIImage) async -> UIImage {
+        let downscaled = resizeIfNeeded(image, maxDimension: 1080)
+        guard let cgImage = downscaled.cgImage else { return downscaled }
+
+        return await Task.detached(priority: .userInitiated) {
+            let inputCI = CIImage(cgImage: cgImage)
+            let orientation = cgImagePropertyOrientation(for: downscaled.imageOrientation)
+            let orientedCI = inputCI.oriented(orientation)
+
+            let request = VNGenerateForegroundInstanceMaskRequest()
+            let handler = VNImageRequestHandler(ciImage: orientedCI, options: [:])
+
+            do {
+                try handler.perform([request])
+                guard let result = request.results?.first,
+                      !result.allInstances.isEmpty else {
+                    return downscaled
+                }
+
+                let maskBuffer = try result.generateScaledMaskForImage(
+                    forInstances: result.allInstances,
+                    from: handler
+                )
+                let maskCI = CIImage(cvPixelBuffer: maskBuffer)
+
+                let blend = CIFilter.blendWithMask()
+                blend.inputImage = orientedCI
+                blend.backgroundImage = CIImage.empty()
+                blend.maskImage = maskCI
+
+                guard let outputCI = blend.outputImage else { return downscaled }
+                let extent = outputCI.extent
+                guard !extent.isEmpty,
+                      let outCG = ciContext.createCGImage(outputCI, from: extent) else {
+                    return downscaled
+                }
+
+                let transparentUI = UIImage(cgImage: outCG, scale: 1.0, orientation: .up)
+                return trimTransparentEdges(transparentUI) ?? transparentUI
+            } catch {
+                return downscaled
+            }
+        }.value
+    }
+
+    private static func resizeIfNeeded(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+        let size = image.size
+        guard size.width > 0, size.height > 0 else { return image }
+        let longest = max(size.width, size.height)
+        guard longest > maxDimension else { return image }
+
+        let scale = maxDimension / longest
+        let target = CGSize(width: round(size.width * scale), height: round(size.height * scale))
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = 1.0
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+
+    private static func trimTransparentEdges(_ image: UIImage) -> UIImage? {
+        guard let cg = image.cgImage else { return nil }
+        let w = cg.width
+        let h = cg.height
+        guard w > 0, h > 0 else { return nil }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(
+            data: &data,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        var minX = w
+        var minY = h
+        var maxX = 0
+        var maxY = 0
+        for y in 0..<h {
+            let row = y * w * 4
+            for x in 0..<w {
+                if data[row + x * 4 + 3] > 16 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+        guard maxX > minX, maxY > minY else { return nil }
+        let pad = 16
+        let cropRect = CGRect(
+            x: max(0, minX - pad),
+            y: max(0, minY - pad),
+            width: min(w, maxX + pad) - max(0, minX - pad),
+            height: min(h, maxY + pad) - max(0, minY - pad)
+        )
+        guard let cropped = cg.cropping(to: cropRect) else { return nil }
+        return UIImage(cgImage: cropped, scale: 1.0, orientation: .up)
+    }
+
+    private static func cgImagePropertyOrientation(for uiOrientation: UIImage.Orientation) -> CGImagePropertyOrientation {
+        switch uiOrientation {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
+    }
+}
 
 private final class VisionThrottleState {
     var lastTimestamp: CFTimeInterval = 0
@@ -165,16 +292,27 @@ final class GiroCameraController: NSObject, ObservableObject {
 
     #if targetEnvironment(simulator)
     private static func makeSimulatorPlaceholder(isFacial: Bool) -> UIImage {
-        let size = CGSize(width: 720, height: 960)
+        if !isFacial {
+            let size = CGSize(width: 960, height: 640)
+            let format = UIGraphicsImageRendererFormat()
+            format.opaque = false
+            return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                if let bike = UIImage(named: "illo_bike") {
+                    bike.draw(in: CGRect(x: 180, y: 60, width: 600, height: 520))
+                }
+            }
+        }
+
+        let size = CGSize(width: 720, height: 900)
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { ctx in
-            UIColor(red: 0.08, green: 0.10, blue: 0.08, alpha: 1).setFill()
+            UIColor(red: 11/255, green: 14/255, blue: 12/255, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
 
             let accent = UIColor(red: 168/255, green: 242/255, blue: 42/255, alpha: 1)
             accent.setStroke()
-            let rect = CGRect(x: 160, y: 200, width: 400, height: 520)
-            let path = isFacial ? UIBezierPath(ovalIn: rect) : UIBezierPath(roundedRect: rect, cornerRadius: 32)
+            let rect = CGRect(x: 140, y: 170, width: 440, height: 540)
+            let path = UIBezierPath(ovalIn: rect)
             path.lineWidth = 6
             path.stroke()
         }
@@ -272,130 +410,127 @@ struct GiroCameraPreviewLayer: UIViewRepresentable {
     }
 }
 
-// MARK: - Bank-Style Live Facial Recognition Stage
+// MARK: - Bank-Style Live Facial Recognition Stage (Admin Verification Only)
 struct GiroFacialCaptureStage: View {
     @Binding var capturedImage: UIImage?
     @StateObject private var camera = GiroCameraController()
 
     var body: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                GiroColors.surface
+        VStack(spacing: 18) {
+            // Bank-Style Guidance Brackets + Clean Pill (GIRO Palette)
+            VStack(spacing: 8) {
+                BankBracketsGuide(isPositive: capturedImage != nil || camera.faceAligned)
+                    .frame(height: 34)
 
-                if let capturedImage {
-                    Image(uiImage: capturedImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-                } else if camera.permissionDenied {
-                    cameraStatusPlaceholder(
-                        icon: "camera.badge.ellipsis",
-                        text: "Permita o acesso à câmera nos Ajustes para fazer o reconhecimento facial."
+                if let _ = capturedImage {
+                    statusPill(
+                        text: "Foto capturada · Enviada só para o admin",
+                        isPositive: true,
+                        icon: "checkmark.circle.fill"
                     )
-                } else if camera.isCameraUnavailable {
-                    cameraStatusPlaceholder(
-                        icon: "camera.fill",
-                        text: "Câmera indisponível neste dispositivo."
+                } else if !camera.permissionDenied && !camera.isCameraUnavailable {
+                    statusPill(
+                        text: camera.guidanceText,
+                        isPositive: camera.faceAligned,
+                        icon: camera.faceAligned ? "checkmark.circle.fill" : "faceid"
                     )
-                } else {
-                    GiroCameraPreviewLayer(session: camera.session)
                 }
-
-                // Bank-style Oval Cutout Overlay when live
-                if capturedImage == nil && !camera.permissionDenied && !camera.isCameraUnavailable {
-                    BankOvalOverlay(isAligned: camera.faceAligned)
-                }
-
-                // Top Live Status Pill
-                VStack {
-                    if let _ = capturedImage {
-                        statusPill(
-                            text: "Foto facial capturada",
-                            isPositive: true,
-                            icon: "checkmark.circle.fill"
-                        )
-                    } else if !camera.permissionDenied && !camera.isCameraUnavailable {
-                        statusPill(
-                            text: camera.guidanceText,
-                            isPositive: camera.faceAligned,
-                            icon: camera.faceAligned ? "checkmark.circle.fill" : "faceid"
-                        )
-                    }
-                    Spacer()
-                }
-                .padding(.top, 14)
-                .padding(.horizontal, 12)
             }
-            .frame(height: 265)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(
-                        capturedImage != nil || camera.faceAligned
-                            ? GiroColors.accent.opacity(0.75)
-                            : GiroColors.borderStrong,
-                        lineWidth: 1.5
-                    )
-            )
 
-            // Capture / Retake Trigger (Camera Only)
-            HStack(spacing: 12) {
-                if capturedImage != nil {
-                    Button {
-                        capturedImage = nil
-                        camera.start(position: .front, detectFaces: true)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 14, weight: .semibold))
-                            Text("Tirar novamente")
-                                .font(.giro(15, weight: .semibold))
-                        }
-                        .foregroundStyle(GiroColors.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(GiroColors.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(GiroColors.borderStrong, lineWidth: 1)
+            // Pure Bank-Style Oval Cutout on Solid GIRO Background (No Square Box)
+            ZStack {
+                GiroColors.background
+
+                Group {
+                    if let capturedImage {
+                        Image(uiImage: capturedImage)
+                            .resizable()
+                            .scaledToFill()
+                    } else if camera.permissionDenied {
+                        cameraStatusPlaceholder(
+                            icon: "camera.badge.ellipsis",
+                            text: "Permita a câmera nos Ajustes para o reconhecimento facial."
                         )
-                    }
-                    .buttonStyle(GiroScaleButtonStyle())
-                } else {
-                    Button {
-                        camera.capturePhoto { image in
-                            if let image {
-                                capturedImage = image
-                                camera.stop()
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if camera.isCapturing {
-                                ProgressView()
-                                    .tint(GiroColors.background)
-                            } else {
-                                Image(systemName: "camera.fill")
-                                    .font(.system(size: 15, weight: .bold))
-                            }
-                            Text(camera.isCapturing ? "Capturando..." : "Capturar rosto")
-                                .font(.giro(15, weight: .bold))
-                        }
-                        .foregroundStyle(GiroColors.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(GiroColors.surfaceElevated)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(camera.faceAligned ? GiroColors.accent : GiroColors.borderStrong, lineWidth: 1.2)
+                    } else if camera.isCameraUnavailable {
+                        cameraStatusPlaceholder(
+                            icon: "camera.fill",
+                            text: "Câmera indisponível neste dispositivo."
                         )
+                    } else {
+                        GiroCameraPreviewLayer(session: camera.session)
                     }
-                    .disabled(camera.isCaptureBlocked)
-                    .buttonStyle(GiroScaleButtonStyle())
                 }
+                .frame(width: 214, height: 252)
+                .background(GiroColors.surface)
+                .clipShape(Ellipse())
+                .overlay(
+                    Ellipse()
+                        .stroke(
+                            capturedImage != nil || camera.faceAligned
+                                ? GiroColors.accent
+                                : GiroColors.accent.opacity(0.45),
+                            style: StrokeStyle(
+                                lineWidth: capturedImage != nil || camera.faceAligned ? 3.5 : 2.2,
+                                dash: capturedImage != nil || camera.faceAligned ? [] : [8, 6]
+                            )
+                        )
+                        .animation(.easeInOut(duration: 0.2), value: camera.faceAligned)
+                )
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+
+            // Capture / Retake Trigger (User clicks to capture)
+            if capturedImage != nil {
+                Button {
+                    capturedImage = nil
+                    camera.start(position: .front, detectFaces: true)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("Tirar novamente")
+                            .font(.giro(15, weight: .semibold))
+                    }
+                    .foregroundStyle(GiroColors.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(GiroColors.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(GiroColors.borderStrong, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(GiroScaleButtonStyle())
+            } else {
+                Button {
+                    camera.capturePhoto { image in
+                        if let image {
+                            capturedImage = image
+                            camera.stop()
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 9) {
+                        if camera.isCapturing {
+                            ProgressView()
+                                .tint(GiroColors.background)
+                        } else {
+                            Image(systemName: "camera.fill")
+                                .font(.system(size: 16, weight: .bold))
+                        }
+                        Text(camera.isCapturing ? "Capturando imagem..." : "Capturar imagem")
+                            .font(.giro(15.5, weight: .heavy))
+                    }
+                    .foregroundStyle(GiroColors.background)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(GiroColors.accent)
+                    .clipShape(Capsule())
+                }
+                .disabled(camera.isCaptureBlocked)
+                .buttonStyle(GiroScaleButtonStyle())
             }
         }
         .onAppear {
@@ -412,7 +547,7 @@ struct GiroFacialCaptureStage: View {
         HStack(spacing: 6) {
             Image(systemName: icon)
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(isPositive ? GiroColors.accent : GiroColors.textPrimary)
+                .foregroundStyle(GiroColors.accent)
             Text(text)
                 .font(.giro(12.5, weight: .semibold))
                 .foregroundStyle(GiroColors.textPrimary)
@@ -420,84 +555,98 @@ struct GiroFacialCaptureStage: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(GiroColors.background.opacity(0.84))
+        .background(GiroColors.surface)
         .clipShape(Capsule())
         .overlay(
             Capsule()
-                .stroke(isPositive ? GiroColors.accent.opacity(0.65) : GiroColors.hairline, lineWidth: 1)
+                .stroke(isPositive ? GiroColors.accent.opacity(0.7) : GiroColors.hairline, lineWidth: 1)
         )
     }
 
     private func cameraStatusPlaceholder(icon: String, text: String) -> some View {
         VStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(GiroColors.textSecondary)
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(GiroColors.accent)
             Text(text)
-                .font(.giro(13.5, weight: .medium))
+                .font(.giro(13, weight: .medium))
                 .foregroundStyle(GiroColors.textSecondary)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 28)
         }
     }
 }
 
-private struct BankOvalOverlay: View {
-    let isAligned: Bool
+private struct BankBracketsGuide: View {
+    let isPositive: Bool
 
     var body: some View {
         GeometryReader { geo in
-            let ovalWidth = min(geo.size.width * 0.62, 200)
-            let ovalHeight = min(geo.size.height * 0.72, 245)
+            let w = min(geo.size.width * 0.68, 224)
+            let h = geo.size.height
+            let strokeColor = isPositive ? GiroColors.accent : GiroColors.accent.opacity(0.55)
 
             ZStack {
-                Color.black.opacity(0.46)
-                    .mask(
-                        ZStack {
-                            Rectangle()
-                            Ellipse()
-                                .frame(width: ovalWidth, height: ovalHeight)
-                                .offset(y: 10)
-                                .blendMode(.destinationOut)
-                        }
-                        .compositingGroup()
-                    )
+                // Top-left, top-right, bottom-left, bottom-right rounded brackets (Bank Style)
+                Path { p in
+                    let r: CGFloat = 14
+                    let arm: CGFloat = 18
+                    let left = (geo.size.width - w) / 2
+                    let right = left + w
 
-                Ellipse()
-                    .stroke(
-                        isAligned ? GiroColors.accent : Color.white.opacity(0.65),
-                        style: StrokeStyle(lineWidth: isAligned ? 3 : 2, dash: isAligned ? [] : [7, 5])
-                    )
-                    .frame(width: ovalWidth, height: ovalHeight)
-                    .offset(y: 10)
-                    .animation(.easeInOut(duration: 0.2), value: isAligned)
+                    // Top-left
+                    p.move(to: CGPoint(x: left, y: arm))
+                    p.addLine(to: CGPoint(x: left, y: r))
+                    p.addQuadCurve(to: CGPoint(x: left + r, y: 0), control: CGPoint(x: left, y: 0))
+                    p.addLine(to: CGPoint(x: left + arm + 6, y: 0))
+
+                    // Top-right
+                    p.move(to: CGPoint(x: right - arm - 6, y: 0))
+                    p.addLine(to: CGPoint(x: right - r, y: 0))
+                    p.addQuadCurve(to: CGPoint(x: right, y: r), control: CGPoint(x: right, y: 0))
+                    p.addLine(to: CGPoint(x: right, y: arm))
+
+                    // Bottom-left
+                    p.move(to: CGPoint(x: left, y: h - arm))
+                    p.addLine(to: CGPoint(x: left, y: h - r))
+                    p.addQuadCurve(to: CGPoint(x: left + r, y: h), control: CGPoint(x: left, y: h))
+                    p.addLine(to: CGPoint(x: left + arm + 6, y: h))
+
+                    // Bottom-right
+                    p.move(to: CGPoint(x: right - arm - 6, y: h))
+                    p.addLine(to: CGPoint(x: right - r, y: h))
+                    p.addQuadCurve(to: CGPoint(x: right, y: h - r), control: CGPoint(x: right, y: h))
+                    p.addLine(to: CGPoint(x: right, y: h - arm))
+                }
+                .stroke(strokeColor, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
             }
         }
         .allowsHitTesting(false)
     }
 }
 
-// MARK: - Live Rear Camera Stage for Bicycle Photo (Camera Only)
+// MARK: - Live Rear Camera Stage for Bicycle Photo (Auto Background Removal)
 struct GiroBikeCameraStage: View {
     @Binding var capturedImage: UIImage?
     @StateObject private var camera = GiroCameraController()
+    @State private var isRemovingBackground = false
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             ZStack {
                 GiroColors.surface
 
                 if let capturedImage {
                     Image(uiImage: capturedImage)
                         .resizable()
-                        .scaledToFill()
+                        .scaledToFit()
+                        .padding(14)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
                 } else if camera.permissionDenied {
                     VStack(spacing: 12) {
                         Image(systemName: "camera.badge.ellipsis")
                             .font(.system(size: 32, weight: .semibold))
-                            .foregroundStyle(GiroColors.textSecondary)
+                            .foregroundStyle(GiroColors.accent)
                         Text("Permita o acesso à câmera nos Ajustes para fotografar sua bicicleta.")
                             .font(.giro(13.5, weight: .medium))
                             .foregroundStyle(GiroColors.textSecondary)
@@ -520,31 +669,41 @@ struct GiroBikeCameraStage: View {
                     GiroCameraPreviewLayer(session: camera.session)
                 }
 
-                if capturedImage != nil {
+                if isRemovingBackground {
+                    Color.black.opacity(0.6)
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .tint(GiroColors.accent)
+                            .scaleEffect(1.1)
+                        Text("Removendo fundo da bicicleta...")
+                            .font(.giro(13, weight: .bold))
+                            .foregroundStyle(GiroColors.textPrimary)
+                    }
+                } else if capturedImage != nil {
                     VStack {
                         HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle.fill")
+                            Image(systemName: "sparkles")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(GiroColors.accent)
-                            Text("Foto da bicicleta capturada")
+                            Text("Bicicleta capturada · Fundo removido")
                                 .font(.giro(12.5, weight: .semibold))
                                 .foregroundStyle(GiroColors.textPrimary)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(GiroColors.background.opacity(0.84))
+                        .background(GiroColors.background.opacity(0.88))
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(GiroColors.accent.opacity(0.65), lineWidth: 1))
                         Spacer()
                     }
-                    .padding(.top, 14)
+                    .padding(.top, 12)
                 }
             }
-            .frame(height: 240)
+            .frame(height: 228)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(capturedImage != nil ? GiroColors.accent.opacity(0.75) : GiroColors.borderStrong, lineWidth: 1.5)
+                    .stroke(capturedImage != nil ? GiroColors.accent.opacity(0.8) : GiroColors.borderStrong, lineWidth: 1.5)
             )
 
             if capturedImage != nil {
@@ -555,16 +714,16 @@ struct GiroBikeCameraStage: View {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 14, weight: .semibold))
-                        Text("Tirar novamente")
+                        Text("Tirar nova foto da bike")
                             .font(.giro(15, weight: .semibold))
                     }
                     .foregroundStyle(GiroColors.textPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
+                    .frame(height: 52)
                     .background(GiroColors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(Capsule())
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        Capsule()
                             .stroke(GiroColors.borderStrong, lineWidth: 1)
                     )
                 }
@@ -572,34 +731,37 @@ struct GiroBikeCameraStage: View {
             } else {
                 Button {
                     camera.capturePhoto { image in
-                        if let image {
-                            capturedImage = image
-                            camera.stop()
+                        guard let image else { return }
+                        camera.stop()
+                        isRemovingBackground = true
+                        Task {
+                            let cutout = await GiroBackgroundRemover.removeBackground(from: image)
+                            await MainActor.run {
+                                capturedImage = cutout
+                                isRemovingBackground = false
+                            }
                         }
                     }
                 } label: {
-                    HStack(spacing: 8) {
-                        if camera.isCapturing {
+                    HStack(spacing: 10) {
+                        if camera.isCapturing || isRemovingBackground {
                             ProgressView()
-                                .tint(GiroColors.textPrimary)
+                                .tint(GiroColors.background)
                         } else {
-                            Image(systemName: "camera.fill")
-                                .font(.system(size: 15, weight: .bold))
+                            Image(systemName: "camera.shutter.button.fill")
+                                .font(.system(size: 17, weight: .bold))
                         }
-                        Text(camera.isCapturing ? "Capturando..." : "Tirar foto da bike")
-                            .font(.giro(15, weight: .bold))
+                        Text(camera.isCapturing ? "Capturando bike..." : "Tirar foto da bike")
+                            .font(.giro(16, weight: .heavy))
                     }
-                    .foregroundStyle(GiroColors.textPrimary)
+                    .foregroundStyle(GiroColors.background)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(GiroColors.surfaceElevated)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(GiroColors.borderStrong, lineWidth: 1)
-                    )
+                    .frame(height: 56)
+                    .background(GiroColors.accent)
+                    .clipShape(Capsule())
+                    .shadow(color: GiroColors.accent.opacity(0.26), radius: 14, y: 6)
                 }
-                .disabled(camera.isCaptureBlocked)
+                .disabled(camera.isCaptureBlocked || isRemovingBackground)
                 .buttonStyle(GiroScaleButtonStyle())
             }
         }

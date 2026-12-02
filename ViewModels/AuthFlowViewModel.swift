@@ -78,6 +78,11 @@ final class AuthFlowViewModel: ObservableObject {
         go(to: .registerBikeColor, forward: true)
     }
 
+    func chooseBikeColor(_ option: GiroBikeColorOption) {
+        bikeColor = option.name
+        go(to: .registerBikePhoto, forward: true)
+    }
+
     func goBack() {
         switch route {
         case .welcome:
@@ -455,7 +460,7 @@ final class AuthFlowViewModel: ObservableObject {
 
         if selectedRole == .cyclist {
             guard !bikeType.isEmpty, !bikeColor.isEmpty,
-                  let bikeData = bikePhoto?.jpegData(compressionQuality: 0.72),
+                  let bikeData = bikePhoto?.pngData() ?? bikePhoto?.jpegData(compressionQuality: 0.78),
                   let faceData = facialPhoto?.jpegData(compressionQuality: 0.72) else {
                 errorMessage = "Complete os dados da bicicleta e o reconhecimento facial antes de enviar."
                 return
@@ -500,7 +505,9 @@ final class AuthFlowViewModel: ObservableObject {
 
                 persistUpdatedAccount(finalAccount)
                 UserDefaults.standard.set("\(bikeType) · \(bikeColor)", forKey: "giro_driver_bike_model_v1")
-                UserDefaults.standard.set(faceData, forKey: "giro_driver_avatar_jpeg_v1")
+                // Store background-removed bicycle cutout for store dispatch visibility;
+                // facial recognition image stays strictly for admin verification (never profile avatar).
+                UserDefaults.standard.set(bikeData, forKey: "giro_driver_bike_photo_png_v1")
                 go(to: .analysisPending, forward: true)
             }
             return

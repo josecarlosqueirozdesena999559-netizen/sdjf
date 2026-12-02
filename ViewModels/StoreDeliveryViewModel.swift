@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum StoreDeliveryPhase: Equatable {
     case idle
@@ -53,6 +54,8 @@ final class StoreDeliveryViewModel: ObservableObject {
     @Published var riderAverageRating: Double = 4.9
     @Published var riderRatingsCount: Int = 5
     @Published var didRateActiveRider: Bool = false
+    @Published var acceptedDriverBikeImage: UIImage?
+    @Published var acceptedDriverBikeModel: String = "Bicicleta urbana"
 
     private let deliveriesKey = "giro_store_deliveries_v1"
     private let riderScoresKey = "giro_store_rider_scores_v1"
@@ -114,6 +117,13 @@ final class StoreDeliveryViewModel: ObservableObject {
         activeDelivery = newDelivery
         didRateActiveRider = false
         remainingMetersToStore = 350
+        acceptedDriverBikeModel = UserDefaults.standard.string(forKey: "giro_driver_bike_model_v1") ?? "Bicicleta urbana"
+        if let pngData = UserDefaults.standard.data(forKey: "giro_driver_bike_photo_png_v1"),
+           let cutout = UIImage(data: pngData) {
+            acceptedDriverBikeImage = cutout
+        } else {
+            acceptedDriverBikeImage = nil
+        }
 
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
             phase = .searching

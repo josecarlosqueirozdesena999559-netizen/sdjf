@@ -237,60 +237,61 @@ struct RegisterBikeTypeStepView: View {
     }
 }
 
-// MARK: - Register Step (Ciclista): Cor da Bicicleta
+// MARK: - Register Step (Ciclista): Cor da Bicicleta (Seleção direta)
 struct RegisterBikeColorStepView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
 
     private let columns = [
-        GridItem(.adaptive(minimum: 96), spacing: 8)
+        GridItem(.flexible(), spacing: 10),
+        GridItem(.flexible(), spacing: 10)
     ]
 
     var body: some View {
         AuthStepScaffold(
             progress: auth.registerStepProgress,
             title: "Qual a cor da bicicleta?",
-            subtitle: "Informe a cor principal para identificação.",
+            subtitle: "Selecione a cor principal para identificação.",
             errorMessage: auth.errorMessage,
-            primaryTitle: "Continuar",
-            onBack: { auth.goBack() },
-            onPrimary: { auth.submitBikeColor() }
+            primaryTitle: nil,
+            onBack: { auth.goBack() }
         ) {
-            VStack(alignment: .leading, spacing: 18) {
-                GiroSingleTextField(
-                    placeholder: "Ex.: Preta, Azul, Prata",
-                    text: $auth.bikeColor,
-                    autocapitalization: .words,
-                    onSubmit: { auth.submitBikeColor() }
-                )
-
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(GiroBikeColorOption.presets) { preset in
                         let isSelected = auth.bikeColor.trimmingCharacters(in: .whitespacesAndNewlines)
                             .caseInsensitiveCompare(preset.name) == .orderedSame
                         Button {
-                            auth.bikeColor = preset.name
+                            auth.chooseBikeColor(preset)
                         } label: {
-                            HStack(spacing: 7) {
+                            HStack(spacing: 10) {
                                 Circle()
                                     .fill(Color(hex: preset.hex))
-                                    .frame(width: 11, height: 11)
+                                    .frame(width: 16, height: 16)
                                     .overlay(
                                         Circle()
-                                            .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                                            .stroke(Color.white.opacity(0.28), lineWidth: 1)
                                     )
 
                                 Text(preset.name)
-                                    .font(.giro(13, weight: .semibold))
+                                    .font(.giro(14.5, weight: .bold))
                                     .foregroundStyle(isSelected ? GiroColors.accent : GiroColors.textPrimary)
+
+                                Spacer(minLength: 4)
+
+                                if isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(GiroColors.accent)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 14)
                             .background(GiroColors.surface)
-                            .clipShape(Capsule())
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                             .overlay(
-                                Capsule()
-                                    .stroke(isSelected ? GiroColors.accent : GiroColors.hairline, lineWidth: 1)
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(isSelected ? GiroColors.accent : GiroColors.hairline, lineWidth: isSelected ? 1.5 : 1)
                             )
                         }
                         .buttonStyle(GiroScaleButtonStyle())
@@ -603,7 +604,7 @@ struct AnalysisPendingView: View {
 
     private var statusColor: Color {
         switch status {
-        case .pendingAnalysis: return Color(hex: 0xFFC53D)
+        case .pendingAnalysis: return GiroColors.accent
         case .approved: return GiroColors.accent
         case .rejected: return GiroColors.danger
         }
