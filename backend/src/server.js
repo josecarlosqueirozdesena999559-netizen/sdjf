@@ -50,6 +50,12 @@ const io = new Server(server, {
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json({ limit: '15mb' }));
+app.use((req, _res, next) => {
+  if (req.path !== '/health') {
+    console.log(`[HTTP] ${req.method} ${req.path}`);
+  }
+  next();
+});
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

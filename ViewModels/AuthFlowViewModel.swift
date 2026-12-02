@@ -568,6 +568,16 @@ final class AuthFlowViewModel: ObservableObject {
             acc.rejectionReason = dto.rejection_reason
             acc.blockedUntil = parseISODate(dto.blocked_until)
             persistUpdatedAccount(acc)
+        } else if acc.backendUserId == nil,
+                  case .synced(let dto) = await GiroBackendService.shared.registerAccount(acc) {
+            acc.backendUserId = dto.id
+            if let rawStatus = dto.verification_status,
+               let parsed = GiroVerificationStatus(rawValue: rawStatus) {
+                acc.verificationStatus = parsed
+            }
+            acc.rejectionReason = dto.rejection_reason
+            acc.blockedUntil = parseISODate(dto.blocked_until)
+            persistUpdatedAccount(acc)
         } else {
             // Re-read local storage in case status was updated locally
             let saved = loadAccounts()
