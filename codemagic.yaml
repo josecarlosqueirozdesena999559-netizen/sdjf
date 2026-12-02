@@ -26,6 +26,7 @@ workflows:
         XCODE_PROJECT: "JuntoApp.xcodeproj"
         XCODE_SCHEME: "JuntoApp"
         APP_STORE_APPLE_ID: "6814146383"
+        GIRO_API_BASE_URL: "https://messaging-socks-thin-grammar.trycloudflare.com"
       xcode: latest
 
     scripts:
@@ -38,6 +39,10 @@ workflows:
           if [ -n "${MAPBOX_ACCESS_TOKEN:-}" ]; then
             /usr/libexec/PlistBuddy -c "Set :MAPBOX_ACCESS_TOKEN $MAPBOX_ACCESS_TOKEN" Resources/Info.plist || \
             /usr/libexec/PlistBuddy -c "Add :MAPBOX_ACCESS_TOKEN string $MAPBOX_ACCESS_TOKEN" Resources/Info.plist
+          fi
+          if [ -n "${GIRO_API_BASE_URL:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Set :GIRO_API_BASE_URL $GIRO_API_BASE_URL" Resources/Info.plist || \
+            /usr/libexec/PlistBuddy -c "Add :GIRO_API_BASE_URL string $GIRO_API_BASE_URL" Resources/Info.plist
           fi
 
       - name: Set up keychain

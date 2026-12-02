@@ -994,8 +994,20 @@ io.on('connection', (socket) => {
   });
 });
 
+app.post('/api/admin/reset-users', async (_req, res) => {
+  try {
+    await pool.query('DELETE FROM deliveries');
+    await pool.query('DELETE FROM driver_ratings');
+    await pool.query('DELETE FROM driver_locations');
+    const deleted = await pool.query("DELETE FROM users WHERE role <> 'admin' RETURNING id");
+    res.json({ ok: true, deletedUsers: deleted.rowCount });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ============================================================================
-// Seed Initial Accounts from Server Environment (Never in Client Bundle)
+// Seed Initial Accounts from Server Environment (Admin by default; demo users optional)
 // ============================================================================
 async function seedInitialAccounts() {
   const seeds = [
@@ -1005,27 +1017,32 @@ async function seedInitialAccounts() {
       email: process.env.ADMIN_SEED_EMAIL,
       password: process.env.ADMIN_SEED_PASS,
       doc: '11144477735'
-    },
-    {
-      role: 'store',
-      name: 'Responsável da Loja',
-      storeName: 'Minha Loja',
-      storeAddress: 'Av. Paulista, 1374 — São Paulo',
-      email: process.env.STORE_SEED_EMAIL,
-      password: process.env.STORE_SEED_PASS,
-      doc: '52998224725'
-    },
-    {
-      role: 'driver',
-      name: 'Mateus Silva',
-      bikeType: 'Bicicleta Urbana',
-      bikeColor: 'Preta',
-      bikeModel: 'Bicicleta Urbana · Preta',
-      email: process.env.DRIVER_SEED_EMAIL,
-      password: process.env.DRIVER_SEED_PASS,
-      doc: '39053344705'
     }
   ];
+
+  if (process.env.SEED_DEMO_USERS === 'true') {
+    seeds.push(
+      {
+        role: 'store',
+        name: 'Responsável da Loja',
+        storeName: 'Minha Loja',
+        storeAddress: 'Av. Paulista, 1374 — São Paulo',
+        email: process.env.STORE_SEED_EMAIL,
+        password: process.env.STORE_SEED_PASS,
+        doc: '52998224725'
+      },
+      {
+        role: 'driver',
+        name: 'Mateus Silva',
+        bikeType: 'Bicicleta Urbana',
+        bikeColor: 'Preta',
+        bikeModel: 'Bicicleta Urbana · Preta',
+        email: process.env.DRIVER_SEED_EMAIL,
+        password: process.env.DRIVER_SEED_PASS,
+        doc: '39053344705'
+      }
+    );
+  }
 
   for (const s of seeds) {
     if (!s.email || !s.password) continue;

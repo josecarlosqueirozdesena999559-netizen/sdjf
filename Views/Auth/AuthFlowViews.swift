@@ -312,7 +312,7 @@ struct RegisterBikePhotoStepView: View {
             title: "Foto da sua bicicleta",
             subtitle: "Use a câmera agora para mostrar sua bike inteira.",
             errorMessage: auth.errorMessage,
-            primaryTitle: "Continuar",
+            primaryTitle: auth.bikePhoto != nil ? "Continuar" : nil,
             onBack: { auth.goBack() },
             onPrimary: { auth.submitBikePhoto() }
         ) {
@@ -331,7 +331,7 @@ struct RegisterFacialPhotoStepView: View {
             title: "Reconhecimento facial",
             subtitle: "Centralize seu rosto no oval em um local iluminado.",
             errorMessage: auth.errorMessage,
-            primaryTitle: "Continuar",
+            primaryTitle: auth.facialPhoto != nil ? "Continuar" : nil,
             onBack: { auth.goBack() },
             onPrimary: { auth.submitFacialPhoto() }
         ) {
@@ -482,51 +482,36 @@ struct AnalysisPendingView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                // Clean Top Bar: GIRO Logo + Status Pill
+                // Clean Top Bar: GIRO Logo Only (Zero Redundant Status Text at Top)
                 HStack {
                     Image("giro_logo")
                         .resizable()
                         .scaledToFit()
                         .frame(height: 22)
 
-                    Spacer(minLength: 8)
-
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(statusColor)
-                            .frame(width: 7, height: 7)
-                        Text(status.label)
-                            .font(.giro(12.5, weight: .bold))
-                            .foregroundStyle(statusColor)
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(GiroColors.surface)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(statusColor.opacity(0.45), lineWidth: 1))
+                    Spacer()
                 }
                 .padding(.top, 10)
-                .padding(.bottom, 26)
+                .padding(.bottom, 28)
 
-                // Hero Header
+                // Hero Header (Image + Clean Status Below)
                 VStack(alignment: .leading, spacing: 14) {
                     Image(status == .approved ? "illo_shield" : (status == .rejected ? "illo_shield" : "illo_camera"))
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 68, height: 68)
+                        .frame(width: 72, height: 72)
 
                     Text(heroTitle)
                         .font(.giro(28, weight: .heavy))
                         .tracking(-0.6)
-                        .foregroundStyle(GiroColors.textPrimary)
+                        .foregroundStyle(status == .rejected ? GiroColors.danger : GiroColors.textPrimary)
 
                     Text(heroSubtitle)
                         .font(.giro(15, weight: .regular))
                         .foregroundStyle(GiroColors.textSecondary)
                         .lineSpacing(3)
                 }
-                .padding(.bottom, 26)
+                .padding(.bottom, 28)
 
                 // Clean Checklist Rows (Zero Boxes, Hairline Dividers)
                 VStack(spacing: 0) {
@@ -599,14 +584,6 @@ struct AnalysisPendingView: View {
                 await auth.refreshVerificationStatus()
                 try? await Task.sleep(nanoseconds: 12_000_000_000)
             }
-        }
-    }
-
-    private var statusColor: Color {
-        switch status {
-        case .pendingAnalysis: return GiroColors.accent
-        case .approved: return GiroColors.accent
-        case .rejected: return GiroColors.danger
         }
     }
 

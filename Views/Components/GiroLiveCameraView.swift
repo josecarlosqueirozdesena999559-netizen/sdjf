@@ -410,34 +410,22 @@ struct GiroCameraPreviewLayer: UIViewRepresentable {
     }
 }
 
-// MARK: - Bank-Style Live Facial Recognition Stage (Admin Verification Only)
+// MARK: - Minimal Bank-Style Live Facial Recognition Stage (Admin Verification Only)
 struct GiroFacialCaptureStage: View {
     @Binding var capturedImage: UIImage?
     @StateObject private var camera = GiroCameraController()
 
+    private var canShowCaptureButton: Bool {
+        #if targetEnvironment(simulator)
+        return camera.faceDetected || camera.isCameraUnavailable
+        #else
+        return camera.faceDetected
+        #endif
+    }
+
     var body: some View {
-        VStack(spacing: 18) {
-            // Bank-Style Guidance Brackets + Clean Pill (GIRO Palette)
-            VStack(spacing: 8) {
-                BankBracketsGuide(isPositive: capturedImage != nil || camera.faceAligned)
-                    .frame(height: 34)
-
-                if let _ = capturedImage {
-                    statusPill(
-                        text: "Foto capturada · Enviada só para o admin",
-                        isPositive: true,
-                        icon: "checkmark.circle.fill"
-                    )
-                } else if !camera.permissionDenied && !camera.isCameraUnavailable {
-                    statusPill(
-                        text: camera.guidanceText,
-                        isPositive: camera.faceAligned,
-                        icon: camera.faceAligned ? "checkmark.circle.fill" : "faceid"
-                    )
-                }
-            }
-
-            // Pure Bank-Style Oval Cutout on Solid GIRO Background (No Square Box)
+        VStack(spacing: 20) {
+            // Pure Bank-Style Oval Cutout on Solid GIRO Background (No Extra Chrome)
             ZStack {
                 GiroColors.background
 
@@ -460,27 +448,34 @@ struct GiroFacialCaptureStage: View {
                         GiroCameraPreviewLayer(session: camera.session)
                     }
                 }
-                .frame(width: 214, height: 252)
+                .frame(width: 224, height: 268)
                 .background(GiroColors.surface)
                 .clipShape(Ellipse())
                 .overlay(
                     Ellipse()
                         .stroke(
-                            capturedImage != nil || camera.faceAligned
+                            capturedImage != nil || camera.faceDetected
                                 ? GiroColors.accent
-                                : GiroColors.accent.opacity(0.45),
+                                : Color.white.opacity(0.28),
                             style: StrokeStyle(
                                 lineWidth: capturedImage != nil || camera.faceAligned ? 3.5 : 2.2,
-                                dash: capturedImage != nil || camera.faceAligned ? [] : [8, 6]
+                                dash: capturedImage != nil || camera.faceDetected ? [] : [8, 6]
                             )
                         )
-                        .animation(.easeInOut(duration: 0.2), value: camera.faceAligned)
+                        .animation(.easeInOut(duration: 0.2), value: camera.faceDetected)
                 )
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.top, 4)
 
-            // Capture / Retake Trigger (User clicks to capture)
+            if capturedImage == nil && !camera.permissionDenied && !camera.isCameraUnavailable {
+                Text(camera.faceDetected ? "Rosto detectado · Toque para capturar" : "Posicione seu rosto dentro do oval")
+                    .font(.giro(13.5, weight: .semibold))
+                    .foregroundStyle(camera.faceDetected ? GiroColors.accent : GiroColors.textSecondary)
+                    .animation(.easeInOut(duration: 0.2), value: camera.faceDetected)
+            }
+
+            // Capture Button ONLY appears when a face is detected; after capture shows clean retake option
             if capturedImage != nil {
                 Button {
                     capturedImage = nil
@@ -494,16 +489,16 @@ struct GiroFacialCaptureStage: View {
                     }
                     .foregroundStyle(GiroColors.textPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 52)
+                    .frame(height: 50)
                     .background(GiroColors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(Capsule())
                     .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        Capsule()
                             .stroke(GiroColors.borderStrong, lineWidth: 1)
                     )
                 }
                 .buttonStyle(GiroScaleButtonStyle())
-            } else {
+            } else if canShowCaptureButton {
                 Button {
                     camera.capturePhoto { image in
                         if let image {
@@ -531,8 +526,10 @@ struct GiroFacialCaptureStage: View {
                 }
                 .disabled(camera.isCaptureBlocked)
                 .buttonStyle(GiroScaleButtonStyle())
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: canShowCaptureButton)
         .onAppear {
             if capturedImage == nil {
                 camera.start(position: .front, detectFaces: true)
@@ -541,26 +538,6 @@ struct GiroFacialCaptureStage: View {
         .onDisappear {
             camera.stop()
         }
-    }
-
-    private func statusPill(text: String, isPositive: Bool, icon: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(GiroColors.accent)
-            Text(text)
-                .font(.giro(12.5, weight: .semibold))
-                .foregroundStyle(GiroColors.textPrimary)
-                .lineLimit(1)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(GiroColors.surface)
-        .clipShape(Capsule())
-        .overlay(
-            Capsule()
-                .stroke(isPositive ? GiroColors.accent.opacity(0.7) : GiroColors.hairline, lineWidth: 1)
-        )
     }
 
     private func cameraStatusPlaceholder(icon: String, text: String) -> some View {
@@ -574,54 +551,6 @@ struct GiroFacialCaptureStage: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
         }
-    }
-}
-
-private struct BankBracketsGuide: View {
-    let isPositive: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = min(geo.size.width * 0.68, 224)
-            let h = geo.size.height
-            let strokeColor = isPositive ? GiroColors.accent : GiroColors.accent.opacity(0.55)
-
-            ZStack {
-                // Top-left, top-right, bottom-left, bottom-right rounded brackets (Bank Style)
-                Path { p in
-                    let r: CGFloat = 14
-                    let arm: CGFloat = 18
-                    let left = (geo.size.width - w) / 2
-                    let right = left + w
-
-                    // Top-left
-                    p.move(to: CGPoint(x: left, y: arm))
-                    p.addLine(to: CGPoint(x: left, y: r))
-                    p.addQuadCurve(to: CGPoint(x: left + r, y: 0), control: CGPoint(x: left, y: 0))
-                    p.addLine(to: CGPoint(x: left + arm + 6, y: 0))
-
-                    // Top-right
-                    p.move(to: CGPoint(x: right - arm - 6, y: 0))
-                    p.addLine(to: CGPoint(x: right - r, y: 0))
-                    p.addQuadCurve(to: CGPoint(x: right, y: r), control: CGPoint(x: right, y: 0))
-                    p.addLine(to: CGPoint(x: right, y: arm))
-
-                    // Bottom-left
-                    p.move(to: CGPoint(x: left, y: h - arm))
-                    p.addLine(to: CGPoint(x: left, y: h - r))
-                    p.addQuadCurve(to: CGPoint(x: left + r, y: h), control: CGPoint(x: left, y: h))
-                    p.addLine(to: CGPoint(x: left + arm + 6, y: h))
-
-                    // Bottom-right
-                    p.move(to: CGPoint(x: right - arm - 6, y: h))
-                    p.addLine(to: CGPoint(x: right - r, y: h))
-                    p.addQuadCurve(to: CGPoint(x: right, y: h - r), control: CGPoint(x: right, y: h))
-                    p.addLine(to: CGPoint(x: right, y: h - arm))
-                }
-                .stroke(strokeColor, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-            }
-        }
-        .allowsHitTesting(false)
     }
 }
 

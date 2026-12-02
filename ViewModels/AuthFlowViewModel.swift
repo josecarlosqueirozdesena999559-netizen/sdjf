@@ -31,6 +31,18 @@ final class AuthFlowViewModel: ObservableObject {
     @Published var authenticatedAccount: GiroLocalAccount?
 
     private let accountsKey = "giro_ios_accounts_v1"
+    private let legacyResetKey = "giro_did_reset_users_v2"
+
+    init() {
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: legacyResetKey) {
+            defaults.removeObject(forKey: accountsKey)
+            defaults.removeObject(forKey: "giro_driver_avatar_jpeg_v1")
+            defaults.removeObject(forKey: "giro_driver_bike_photo_png_v1")
+            defaults.removeObject(forKey: "giro_driver_bike_model_v1")
+            defaults.set(true, forKey: legacyResetKey)
+        }
+    }
 
     // MARK: - Navigation Helpers
     func go(to next: GiroAuthRoute, forward: Bool = true) {
