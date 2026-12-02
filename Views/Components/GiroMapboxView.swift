@@ -18,6 +18,7 @@ struct GiroMapboxView: UIViewRepresentable {
     var interactive: Bool = false
     var showOriginMarker: Bool = true
     var animateInitialZoom: Bool = true
+    var isSearching: Bool = false
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -36,6 +37,7 @@ struct GiroMapboxView: UIViewRepresentable {
 
         let initial = coordinate ?? GiroMapboxConfig.defaultCoordinate
         context.coordinator.lastCoordinate = initial
+        context.coordinator.lastSearching = isSearching
         webView.loadHTMLString(
             Self.buildHTML(
                 lat: initial.latitude,
@@ -50,6 +52,12 @@ struct GiroMapboxView: UIViewRepresentable {
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        if context.coordinator.lastSearching != isSearching {
+            context.coordinator.lastSearching = isSearching
+            let jsSearch = "window.giroSetSearching && window.giroSetSearching(\(isSearching ? "true" : "false"));"
+            webView.evaluateJavaScript(jsSearch, completionHandler: nil)
+        }
+
         guard let target = coordinate else { return }
         if let last = context.coordinator.lastCoordinate,
            abs(last.latitude - target.latitude) < 0.0001,
@@ -63,6 +71,7 @@ struct GiroMapboxView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastCoordinate: CLLocationCoordinate2D?
+        var lastSearching: Bool = false
     }
 
     private static func buildHTML(
@@ -127,6 +136,30 @@ struct GiroMapboxView: UIViewRepresentable {
               border: 3px solid #FFFFFF;
               box-shadow: 0 3px 10px rgba(0,0,0,0.75);
             }
+            .uber-radar-wrap {
+              position: relative;
+              width: 220px;
+              height: 220px;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              pointer-events: none;
+            }
+            .uber-radar-ring {
+              position: absolute;
+              width: 32px;
+              height: 32px;
+              border-radius: 50%;
+              border: 2px solid rgba(168, 242, 42, 0.78);
+              background: rgba(168, 242, 42, 0.14);
+              animation: radarWave 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+            }
+            .uber-radar-ring:nth-child(2) { animation-delay: 0.7s; }
+            .uber-radar-ring:nth-child(3) { animation-delay: 1.4s; }
+            @keyframes radarWave {
+              0% { width: 32px; height: 32px; opacity: 0.92; }
+              100% { width: 220px; height: 220px; opacity: 0; }
+            }
           </style>
         </head>
         <body>
@@ -190,10 +223,17 @@ struct GiroMapboxView: UIViewRepresentable {
                 }
               });
 
+              let currentCenter = [\(lng), \(lat)];
+              let radarMarker = null;
+              let searchZoomTimer = null;
+              let zoomWide = false;
+
               window.giroFlyTo = function(newLng, newLat) {
-                if (originMarker) originMarker.setLngLat([newLng, newLat]);
+                currentCenter = [newLng, newLat];
+                if (originMarker) originMarker.setLngLat(currentCenter);
+                if (radarMarker) radarMarker.setLngLat(currentCenter);
                 map.flyTo({
-                  center: [newLng, newLat],
+                  center: currentCenter,
                   zoom: 16.4,
                   pitch: 56,
                   bearing: -16,
@@ -201,6 +241,40 @@ struct GiroMapboxView: UIViewRepresentable {
                   curve: 1.35,
                   essential: true
                 });
+              };
+
+              window.giroSetSearching = function(active) {
+                if (searchZoomTimer) {
+                  clearInterval(searchZoomTimer);
+                  searchZoomTimer = null;
+                }
+                if (radarMarker) {
+                  radarMarker.remove();
+                  radarMarker = null;
+                }
+                if (!active) {
+                  map.flyTo({ center: currentCenter, zoom: 16.4, pitch: 56, bearing: -16, duration: 900 });
+                  return;
+                }
+                const radarEl = document.createElement("div");
+                radarEl.className = "uber-radar-wrap";
+                radarEl.innerHTML = '<span class="uber-radar-ring"></span><span class="uber-radar-ring"></span><span class="uber-radar-ring"></span>';
+                radarMarker = new mapboxgl.Marker({ element: radarEl, anchor: "center" })
+                  .setLngLat(currentCenter)
+                  .addTo(map);
+
+                zoomWide = true;
+                map.easeTo({ center: currentCenter, zoom: 14.9, pitch: 50, bearing: -8, duration: 1100 });
+                searchZoomTimer = setInterval(() => {
+                  zoomWide = !zoomWide;
+                  map.easeTo({
+                    center: currentCenter,
+                    zoom: zoomWide ? 14.9 : 16.5,
+                    pitch: zoomWide ? 48 : 58,
+                    bearing: zoomWide ? -24 : 8,
+                    duration: 1400
+                  });
+                }, 1500);
               };
             }
           </script>

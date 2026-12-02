@@ -23,26 +23,25 @@ struct StoreMainView: View {
     @StateObject private var storeVM = StoreDeliveryViewModel()
     @State private var selectedTab: StoreTab = .inicio
     @State private var selectedRatingStars = 5
+    @State private var searchRunnerOffset: CGFloat = -0.5
 
     private var storeName: String {
         auth.authenticatedAccount?.storeName ?? "Minha Loja"
     }
 
-    private var storeAddress: String {
-        auth.authenticatedAccount?.storeAddress ?? "Sua loja no mapa GIRO"
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                switch selectedTab {
-                case .inicio:
-                    storeMapTab
-                case .entregas:
+                // Keep Mapbox 3D always mounted so switching tabs is instant with zero reload
+                storeMapTab
+                    .opacity(selectedTab == .inicio ? 1 : 0)
+                    .allowsHitTesting(selectedTab == .inicio)
+
+                if selectedTab == .entregas {
                     StoreDeliveriesView(storeVM: storeVM) {
                         selectedTab = .inicio
                     }
-                case .perfil:
+                } else if selectedTab == .perfil {
                     StoreProfileView(storeVM: storeVM)
                 }
             }
@@ -83,12 +82,13 @@ struct StoreMainView: View {
         ZStack(alignment: .bottom) {
             GiroMapboxView(
                 coordinate: permissions.userCoordinate,
-                interactive: true
+                interactive: true,
+                isSearching: storeVM.phase == .searching
             )
             .ignoresSafeArea(edges: .top)
             .dismissKeyboardOnTap()
 
-            // Top Floating Bar
+            // Top Floating Bar (Clean: GIRO | Store Name + Sound Toggle)
             VStack {
                 HStack(spacing: 8) {
                     HStack(spacing: 8) {
@@ -113,20 +113,6 @@ struct StoreMainView: View {
                     .overlay(Capsule().stroke(GiroColors.borderStrong, lineWidth: 1))
 
                     Spacer()
-
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(GiroColors.accent)
-                            .frame(width: 8, height: 8)
-                        Text("3 bikes")
-                            .font(.giro(12.5, weight: .semibold))
-                            .foregroundStyle(GiroColors.textPrimary)
-                    }
-                    .padding(.horizontal, 11)
-                    .frame(height: 40)
-                    .background(GiroColors.background.opacity(0.88))
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(GiroColors.borderStrong, lineWidth: 1))
 
                     // Voice Narration Toggle (Mute / Unmute)
                     Button {
@@ -190,42 +176,26 @@ struct StoreMainView: View {
 
     // MARK: - Sheet Stages
     private var idleSheetContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(GiroColors.accent)
-                    .frame(width: 8, height: 8)
-                Text(storeAddress)
-                    .font(.giro(13, weight: .medium))
-                    .foregroundStyle(GiroColors.textSecondary)
-                    .lineLimit(1)
+        Button {
+            storeVM.openCompose()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(GiroColors.accent)
+
+                Text("Para onde vai a entrega?")
+                    .font(.giro(16, weight: .bold))
+                    .foregroundStyle(GiroColors.textPrimary)
+
+                Spacer()
             }
-
-            Button {
-                storeVM.openCompose()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(GiroColors.accent)
-
-                    Text("Para onde vai a entrega?")
-                        .font(.giro(16, weight: .bold))
-                        .foregroundStyle(GiroColors.textPrimary)
-
-                    Spacer()
-
-                    Text("Agora")
-                        .font(.giro(12, weight: .semibold))
-                        .foregroundStyle(GiroColors.textSecondary)
-                }
-                .padding(.horizontal, 16)
-                .frame(height: 54)
-                .background(GiroColors.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(GiroScaleButtonStyle())
+            .padding(.horizontal, 16)
+            .frame(height: 54)
+            .background(GiroColors.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
+        .buttonStyle(GiroScaleButtonStyle())
     }
 
     private var composeSheetContent: some View {
@@ -269,15 +239,40 @@ struct StoreMainView: View {
     }
 
     private var searchingSheetContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ProgressView()
-                .tint(GiroColors.accent)
+        VStack(alignment: .leading, spacing: 14) {
+            // Uber-Style Single Running Line (Back and Forth)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.10))
+                        .frame(height: 3.5)
 
-            Text("Chamando ciclista mais próximo...")
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [.clear, GiroColors.accent, .white, GiroColors.accent, .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: geo.size.width * 0.42, height: 3.5)
+                        .offset(x: geo.size.width * searchRunnerOffset)
+                }
+            }
+            .frame(height: 4)
+            .clipped()
+            .onAppear {
+                searchRunnerOffset = -0.1
+                withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
+                    searchRunnerOffset = 0.68
+                }
+            }
+
+            Text("Procurando ciclista próximo...")
                 .font(.giro(18, weight: .heavy))
                 .foregroundStyle(GiroColors.textPrimary)
 
-            Text("Enviando corrida para as bikes próximas da sua loja.")
+            Text("Enviando corrida para as bikes mais próximas da sua loja.")
                 .font(.giro(13.5, weight: .regular))
                 .foregroundStyle(GiroColors.textSecondary)
 

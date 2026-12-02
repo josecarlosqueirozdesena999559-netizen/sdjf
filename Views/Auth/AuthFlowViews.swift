@@ -184,27 +184,64 @@ struct RegisterDocumentStepView: View {
     }
 }
 
-// MARK: - Register Step (Loja): Endereço da Loja
+// MARK: - Register Step (Loja): Endereço da Loja (Puxa automaticamente pelo GPS)
 struct RegisterStoreAddressStepView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
+    @EnvironmentObject private var permissions: PermissionsManager
+    @State private var isLocating = false
 
     var body: some View {
         AuthStepScaffold(
             progress: auth.registerStepProgress,
             title: "Onde fica a loja?",
-            subtitle: "Endereço de retirada para os ciclistas.",
+            subtitle: isLocating ? "Buscando sua localização atual..." : "Endereço de retirada para os ciclistas.",
             errorMessage: auth.errorMessage,
             primaryTitle: "Continuar",
             onBack: { auth.goBack() },
             onPrimary: { auth.submitStoreAddress() }
         ) {
-            GiroSingleTextField(
-                placeholder: "Rua, número e bairro",
-                text: $auth.storeAddress,
-                contentType: .fullStreetAddress,
-                autocapitalization: .words,
-                onSubmit: { auth.submitStoreAddress() }
-            )
+            VStack(alignment: .leading, spacing: 12) {
+                GiroSingleTextField(
+                    placeholder: "Rua, número e bairro",
+                    text: $auth.storeAddress,
+                    contentType: .fullStreetAddress,
+                    autocapitalization: .words,
+                    onSubmit: { auth.submitStoreAddress() }
+                )
+
+                Button {
+                    autoFillLocation()
+                } label: {
+                    HStack(spacing: 6) {
+                        if isLocating {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                                .tint(GiroColors.accent)
+                        } else {
+                            Image(systemName: "location.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        Text(isLocating ? "Localizando loja..." : "Usar minha localização atual")
+                            .font(.giro(13.5, weight: .semibold))
+                    }
+                    .foregroundStyle(GiroColors.accent)
+                }
+            }
+        }
+        .onAppear {
+            if auth.storeAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                autoFillLocation()
+            }
+        }
+    }
+
+    private func autoFillLocation() {
+        isLocating = true
+        permissions.fetchCurrentAddress { address in
+            isLocating = false
+            if let address, !address.isEmpty {
+                auth.storeAddress = address
+            }
         }
     }
 }

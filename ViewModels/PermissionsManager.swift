@@ -165,6 +165,59 @@ final class PermissionsManager: NSObject, ObservableObject {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationStatus = settings.authorizationStatus
     }
+
+    func fetchCurrentAddress(completion: @escaping (String?) -> Void) {
+        let status = locationManager.authorizationStatus
+        if status == .notDetermined {
+            locationCompletion = { [weak self] in
+                self?.reverseGeocodeStoredCoordinate(completion: completion)
+            }
+            locationManager.requestWhenInUseAuthorization()
+            return
+        }
+        if status == .authorizedWhenInUse || status == .authorizedAlways {
+            if userCoordinate != nil {
+                reverseGeocodeStoredCoordinate(completion: completion)
+            } else {
+                locationManager.requestLocation()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+                    self?.reverseGeocodeStoredCoordinate(completion: completion)
+                }
+            }
+        } else {
+            completion(nil)
+        }
+    }
+
+    private func reverseGeocodeStoredCoordinate(completion: @escaping (String?) -> Void) {
+        guard let coord = userCoordinate else {
+            completion(nil)
+            return
+        }
+        let loc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
+        CLGeocoder().reverseGeocodeLocation(loc) { placemarks, _ in
+            guard let place = placemarks?.first else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            var parts: [String] = []
+            if let street = place.thoroughfare {
+                if let number = place.subThoroughfare, !number.isEmpty {
+                    parts.append("\(street), \(number)")
+                } else {
+                    parts.append(street)
+                }
+            }
+            if let district = place.subLocality, !district.isEmpty {
+                parts.append(district)
+            }
+            if let city = place.locality, !city.isEmpty {
+                parts.append(city)
+            }
+            let result = parts.isEmpty ? nil : parts.joined(separator: " — ")
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
 }
 
 extension PermissionsManager: CLLocationManagerDelegate {

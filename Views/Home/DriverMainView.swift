@@ -26,12 +26,14 @@ struct DriverMainView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                switch selectedTab {
-                case .inicio:
-                    driverMapTab
-                case .corridas:
+                // Keep Mapbox 3D always mounted so switching tabs is instant with zero reload
+                driverMapTab
+                    .opacity(selectedTab == .inicio ? 1 : 0)
+                    .allowsHitTesting(selectedTab == .inicio)
+
+                if selectedTab == .corridas {
                     DriverRidesView()
-                case .perfil:
+                } else if selectedTab == .perfil {
                     DriverProfileView()
                 }
             }
