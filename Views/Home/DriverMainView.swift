@@ -17,6 +17,7 @@ enum DriverTab: String, CaseIterable {
 struct DriverMainView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
     @EnvironmentObject private var permissions: PermissionsManager
+    @EnvironmentObject private var voiceNavigator: VoiceNavigator
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTab: DriverTab = .inicio
@@ -76,6 +77,7 @@ struct DriverMainView: View {
             if !online {
                 permissions.clearDriverOnlineNotifications()
                 permissions.stopRideAlertSound()
+                voiceNavigator.stopSpeaking()
             }
         }
         .onChange(of: permissions.didRequestGoOfflineFromNotification) { _, shouldGoOffline in
@@ -159,6 +161,27 @@ struct DriverMainView: View {
                         .background(GiroColors.background.opacity(0.88))
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(GiroColors.borderStrong, lineWidth: 1))
+
+                    // Voice Navigation Sound Toggle (Mute / Unmute)
+                    Button {
+                        voiceNavigator.toggleVoice()
+                    } label: {
+                        Image(systemName: voiceNavigator.isVoiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                            .symbolRenderingMode(.hierarchical)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(voiceNavigator.isVoiceEnabled ? GiroColors.accent : GiroColors.textSecondary)
+                            .frame(width: 40, height: 40)
+                            .background(GiroColors.background.opacity(0.88))
+                            .clipShape(Circle())
+                            .overlay(
+                                Circle()
+                                    .stroke(
+                                        voiceNavigator.isVoiceEnabled ? GiroColors.accent.opacity(0.45) : GiroColors.borderStrong,
+                                        lineWidth: 1
+                                    )
+                            )
+                    }
+                    .accessibilityLabel(voiceNavigator.isVoiceEnabled ? "Desativar narração" : "Ativar narração")
 
                     Button {
                         auth.logout()

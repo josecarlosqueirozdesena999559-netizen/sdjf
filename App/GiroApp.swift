@@ -4,6 +4,7 @@ import SwiftUI
 struct GiroApp: App {
     @StateObject private var auth = AuthFlowViewModel()
     @StateObject private var permissions = PermissionsManager()
+    @StateObject private var voiceNavigator = VoiceNavigator()
     @State private var showSplash = true
 
     var body: some Scene {
@@ -46,6 +47,7 @@ struct GiroApp: App {
                 .transition(stepTransition)
                 .environmentObject(auth)
                 .environmentObject(permissions)
+                .environmentObject(voiceNavigator)
 
                 if showSplash {
                     GiroSplashOverlay()
