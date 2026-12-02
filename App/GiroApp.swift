@@ -1,7 +1,49 @@
 import SwiftUI
+import UIKit
+import UserNotifications
+
+extension Notification.Name {
+    static let giroDriverGoOffline = Notification.Name("giroDriverGoOffline")
+    static let giroOpenDriverMap = Notification.Name("giroOpenDriverMap")
+}
+
+final class GiroAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound, .list])
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let actionId = response.actionIdentifier
+        DispatchQueue.main.async {
+            if actionId == "GO_OFFLINE" {
+                NotificationCenter.default.post(name: .giroDriverGoOffline, object: nil)
+            } else {
+                NotificationCenter.default.post(name: .giroOpenDriverMap, object: nil)
+            }
+            completionHandler()
+        }
+    }
+}
 
 @main
 struct GiroApp: App {
+    @UIApplicationDelegateAdaptor(GiroAppDelegate.self) private var appDelegate
     @StateObject private var auth = AuthFlowViewModel()
     @StateObject private var permissions = PermissionsManager()
     @StateObject private var voiceNavigator = VoiceNavigator()

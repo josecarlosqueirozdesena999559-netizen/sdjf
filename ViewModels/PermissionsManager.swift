@@ -26,7 +26,6 @@ final class PermissionsManager: NSObject, ObservableObject {
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
-        UNUserNotificationCenter.current().delegate = self
         registerNotificationCategories()
 
         if locationStatus == .authorizedWhenInUse || locationStatus == .authorizedAlways {
@@ -192,26 +191,5 @@ extension PermissionsManager: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         // Fallback coordinates remain active if GPS is unavailable in simulator
-    }
-}
-
-extension PermissionsManager: UNUserNotificationCenterDelegate {
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
-    }
-
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
-        if response.actionIdentifier == "GO_OFFLINE" {
-            await MainActor.run {
-                self.didRequestGoOfflineFromNotification = true
-                self.clearDriverOnlineNotifications()
-            }
-        }
     }
 }

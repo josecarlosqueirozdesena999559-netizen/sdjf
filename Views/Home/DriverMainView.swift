@@ -80,11 +80,17 @@ struct DriverMainView: View {
                 voiceNavigator.stopSpeaking()
             }
         }
-        .onChange(of: permissions.didRequestGoOfflineFromNotification) { _, shouldGoOffline in
-            if shouldGoOffline {
+        .onReceive(NotificationCenter.default.publisher(for: .giroDriverGoOffline)) { _ in
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
                 isOnline = false
-                permissions.didRequestGoOfflineFromNotification = false
             }
+            permissions.clearDriverOnlineNotifications()
+            permissions.stopRideAlertSound()
+            voiceNavigator.stopSpeaking()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .giroOpenDriverMap)) { _ in
+            selectedTab = .inicio
+            permissions.clearDriverOnlineNotifications()
         }
     }
 
@@ -96,15 +102,25 @@ struct DriverMainView: View {
             )
             .ignoresSafeArea(edges: .top)
 
-            // Top Floating Bar
+            // Top Floating Bar (Standardized GIRO | Status Pill)
             VStack {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     if isOnline {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 8) {
+                            Image("giro_logo")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: 14)
+
+                            Rectangle()
+                                .fill(GiroColors.borderStrong)
+                                .frame(width: 1, height: 14)
+
                             Circle()
                                 .fill(GiroColors.accent)
-                                .frame(width: 9, height: 9)
-                                .shadow(color: GiroColors.accent, radius: 5)
+                                .frame(width: 8, height: 8)
+                                .shadow(color: GiroColors.accent, radius: 4)
+
                             Text("Online")
                                 .font(.giro(13, weight: .bold))
                                 .foregroundStyle(GiroColors.textPrimary)
@@ -115,7 +131,7 @@ struct DriverMainView: View {
                                 }
                             } label: {
                                 Image(systemName: "power")
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(GiroColors.danger)
                                     .frame(width: 28, height: 28)
                                     .background(GiroColors.danger.opacity(0.14))
@@ -123,7 +139,7 @@ struct DriverMainView: View {
                             }
                             .accessibilityLabel("Ficar offline")
                         }
-                        .padding(.leading, 14)
+                        .padding(.leading, 13)
                         .padding(.trailing, 6)
                         .frame(height: 40)
                         .background(GiroColors.background.opacity(0.90))
@@ -134,14 +150,24 @@ struct DriverMainView: View {
                         )
                     } else {
                         HStack(spacing: 8) {
+                            Image("giro_logo")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: 14)
+
+                            Rectangle()
+                                .fill(GiroColors.borderStrong)
+                                .frame(width: 1, height: 14)
+
                             Circle()
                                 .fill(GiroColors.textSecondary)
-                                .frame(width: 9, height: 9)
+                                .frame(width: 8, height: 8)
+
                             Text("Offline")
                                 .font(.giro(13, weight: .bold))
                                 .foregroundStyle(GiroColors.textSecondary)
                         }
-                        .padding(.horizontal, 15)
+                        .padding(.horizontal, 13)
                         .frame(height: 40)
                         .background(GiroColors.background.opacity(0.88))
                         .clipShape(Capsule())
