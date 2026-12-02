@@ -22,7 +22,54 @@ const redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '20mb' }));
+
+async function ensureSchema() {
+  try {
+    await pool.query(`
+      ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('user', 'driver', 'store'));
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS store_name VARCHAR(160);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS store_address TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS contact VARCHAR(160);
+      ALTER TABLE users ALTER COLUMN transport_type TYPE VARCHAR(40);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bike_type VARCHAR(80);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS bike_color VARCHAR(60);
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) NOT NULL DEFAULT 'aprovado';
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_until TIMESTAMPTZ;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ;
+    `);
+  } catch (err) {
+    console.warn('Schema migration check warning:', err.message);
+  }
+}
+
+function normalizeCpfDigits(cpf) {
+  return String(cpf || '').replace(/\D/g, '');
+}
+
+function serializeAuthUser(u) {
+  return {
+    id: u.id,
+    role: u.role,
+    full_name: u.full_name,
+    store_name: u.store_name || null,
+    store_address: u.store_address || null,
+    cpf: u.cpf,
+    contact: u.contact || u.email,
+    email: u.email,
+    transport_type: u.transport_type,
+    bike_type: u.bike_type || null,
+    bike_color: u.bike_color || null,
+    verification_status: u.verification_status || 'aprovado',
+    rejection_reason: u.rejection_reason || null,
+    blocked_until: u.blocked_until || null,
+    decided_at: u.decided_at || null,
+    rating: u.rating,
+    created_at: u.created_at
+  };
+}
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -183,61 +230,239 @@ app.post('/api/fuel', async (req, res) => {
   res.json(rows[0]);
 });
 
-// Auth (Usuário e Entregador no PostgreSQL)
+// Auth (Usuário, Loja e Ciclista no PostgreSQL)
 app.post('/api/auth/register', async (req, res) => {
   try {
-    const { role = 'user', fullName, cpf, email, password, transportType = 'Bicicleta', facialPhotoBase64, transportPhotoBase64 } = req.body;
-    if (!fullName || !cpf || !email || !password) {
-      return res.status(400).json({ error: 'Preencha nome, CPF, e-mail e senha.' });
+    const {
+      role = 'user',
+      fullName,
+      storeName = null,
+      storeAddress = null,
+      cpf,
+      email,
+      contact,
+      password,
+      transportType = 'Bicicleta',
+      bikeType = null,
+      bikeColor = null,
+      facialPhotoBase64,
+      transportPhotoBase64
+    } = req.body;
+
+    const normalizedRole = role === 'cyclist' ? 'driver' : role;
+    const rawContact = String(contact || email || '').trim();
+    const normalizedEmail = String(email || contact || '').trim().toLowerCase();
+
+    if (!fullName || !cpf || !normalizedEmail || !password) {
+      return res.status(400).json({ error: 'Preencha nome, CPF, contato e senha.' });
     }
+
+    const cpfDigits = normalizeCpfDigits(cpf);
+    if (cpfDigits) {
+      const { rows: blockedRows } = await pool.query(
+        `SELECT rejection_reason, blocked_until
+         FROM users
+         WHERE regexp_replace(cpf, '\\D', '', 'g') = $1
+           AND verification_status = 'reprovado'
+           AND blocked_until > NOW()
+         ORDER BY blocked_until DESC
+         LIMIT 1`,
+        [cpfDigits]
+      );
+      if (blockedRows.length) {
+        return res.status(403).json({
+          error: 'CPF retido por 90 dias após reprovação.',
+          rejection_reason: blockedRows[0].rejection_reason,
+          blocked_until: blockedRows[0].blocked_until
+        });
+      }
+    }
+
+    const isDriver = normalizedRole === 'driver';
+    if (isDriver && (!facialPhotoBase64 || !transportPhotoBase64 || !bikeType || !bikeColor)) {
+      return res.status(400).json({
+        error: 'Ciclistas precisam informar tipo e cor da bicicleta, foto da bike e reconhecimento facial.'
+      });
+    }
+
+    const initialStatus = isDriver ? 'em_analise' : 'aprovado';
     const passwordHash = await bcrypt.hash(password, 10);
+
     const { rows } = await pool.query(
-      `INSERT INTO users (role, full_name, cpf, email, password_hash, transport_type, facial_photo_base64, transport_photo_base64)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, role, full_name, cpf, email, transport_type, rating, created_at`,
-      [role, fullName.trim(), cpf.trim(), email.trim().toLowerCase(), passwordHash, transportType, facialPhotoBase64 || null, transportPhotoBase64 || null]
+      `INSERT INTO users (
+         role, full_name, store_name, store_address, cpf, contact, email, password_hash,
+         transport_type, bike_type, bike_color, facial_photo_base64, transport_photo_base64,
+         verification_status
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       RETURNING *`,
+      [
+        normalizedRole,
+        fullName.trim(),
+        storeName ? String(storeName).trim() : null,
+        storeAddress ? String(storeAddress).trim() : null,
+        cpf.trim(),
+        rawContact,
+        normalizedEmail,
+        passwordHash,
+        transportType,
+        bikeType ? String(bikeType).trim() : null,
+        bikeColor ? String(bikeColor).trim() : null,
+        facialPhotoBase64 || null,
+        transportPhotoBase64 || null,
+        initialStatus
+      ]
     );
     const user = rows[0];
     if (user.role === 'driver') {
       const lat = -3.7885;
       const lng = -38.4845;
       const hex = h3.latLngToCell(lat, lng, H3_RESOLUTION);
+      const isApproved = user.verification_status === 'aprovado';
       await pool.query(
         `INSERT INTO driver_locations (driver_id, transport_type, lat, lng, geom, h3_index, is_online, is_available, plate_code)
-         VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography, $5, TRUE, TRUE, $6)
+         VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($4, $3), 4326)::geography, $5, $6, $6, $7)
          ON CONFLICT (driver_id) DO NOTHING`,
-        [user.id, transportType === 'Moto' ? 'Moto' : 'Bicicleta', lat, lng, hex, `${transportType === 'Moto' ? 'MOTO' : 'BIKE'}-${100 + user.id}`]
+        [
+          user.id,
+          transportType === 'Moto' ? 'Moto' : 'Bicicleta',
+          lat,
+          lng,
+          hex,
+          isApproved,
+          `${transportType === 'Moto' ? 'MOTO' : 'BIKE'}-${100 + user.id}`
+        ]
       );
+      io.emit('admin:registration_created', { id: user.id, full_name: user.full_name, verification_status: user.verification_status });
     }
     const token = jwt.sign({ id: user.id, role: user.role, email: user.email }, JWT_SECRET, { expiresIn: '30d' });
-    res.json({ token, user });
+    res.json({ token, user: serializeAuthUser(user) });
   } catch (err) {
-    if (err.code === '23505') return res.status(409).json({ error: 'Este e-mail já está cadastrado.' });
+    if (err.code === '23505') return res.status(409).json({ error: 'Este contato já está cadastrado.' });
     res.status(500).json({ error: err.message });
   }
 });
 
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    const { rows } = await pool.query(`SELECT * FROM users WHERE email = $1 LIMIT 1`, [String(email || '').trim().toLowerCase()]);
+    const { email, contact, password } = req.body;
+    const identifier = String(email || contact || '').trim().toLowerCase();
+    const { rows } = await pool.query(
+      `SELECT * FROM users WHERE LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1 LIMIT 1`,
+      [identifier]
+    );
     if (!rows.length) return res.status(401).json({ error: 'Conta não encontrada.' });
     const user = rows[0];
     const ok = await bcrypt.compare(String(password || ''), user.password_hash);
     if (!ok) return res.status(401).json({ error: 'Senha incorreta.' });
     const token = jwt.sign({ id: user.id, role: user.role, email: user.email }, JWT_SECRET, { expiresIn: '30d' });
-    res.json({
-      token,
-      user: {
-        id: user.id,
-        role: user.role,
-        full_name: user.full_name,
-        cpf: user.cpf,
-        email: user.email,
-        transport_type: user.transport_type,
-        rating: user.rating
-      }
+    res.json({ token, user: serializeAuthUser(user) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/auth/status', async (req, res) => {
+  try {
+    const userId = req.query.userId ? Number(req.query.userId) : null;
+    const contact = String(req.query.contact || req.query.email || '').trim().toLowerCase();
+    if (!userId && !contact) {
+      return res.status(400).json({ error: 'Informe userId ou contact.' });
+    }
+    const { rows } = userId
+      ? await pool.query(`SELECT * FROM users WHERE id = $1 LIMIT 1`, [userId])
+      : await pool.query(
+          `SELECT * FROM users WHERE LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1 ORDER BY created_at DESC LIMIT 1`,
+          [contact]
+        );
+    if (!rows.length) return res.status(404).json({ error: 'Cadastro não encontrado.' });
+    res.json({ user: serializeAuthUser(rows[0]) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin — Análise de cadastros de ciclistas (reconhecimento facial + bike)
+app.get('/api/admin/registrations', async (req, res) => {
+  try {
+    const statusFilter = req.query.status ? String(req.query.status) : null;
+    const params = [];
+    let where = `WHERE role = 'driver'`;
+    if (statusFilter) {
+      params.push(statusFilter);
+      where += ` AND verification_status = $1`;
+    }
+    const { rows } = await pool.query(
+      `SELECT id, role, full_name, cpf, contact, email, bike_type, bike_color,
+              facial_photo_base64, transport_photo_base64,
+              verification_status, rejection_reason, blocked_until, decided_at, created_at
+       FROM users
+       ${where}
+       ORDER BY created_at DESC`,
+      params
+    );
+    res.json({ registrations: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/registrations/:id/approve', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET verification_status = 'aprovado',
+           rejection_reason = NULL,
+           blocked_until = NULL,
+           decided_at = NOW()
+       WHERE id = $1 AND role = 'driver'
+       RETURNING *`,
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Ciclista não encontrado.' });
+    await pool.query(
+      `UPDATE driver_locations SET is_available = TRUE WHERE driver_id = $1`,
+      [id]
+    );
+    const user = serializeAuthUser(rows[0]);
+    io.emit('driver:verification_updated', { userId: user.id, verification_status: 'aprovado' });
+    res.json({ user });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/registrations/:id/reject', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 5) {
+      return res.status(400).json({ error: 'Informe o motivo da reprovação (mínimo 5 caracteres).' });
+    }
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET verification_status = 'reprovado',
+           rejection_reason = $2,
+           blocked_until = NOW() + INTERVAL '90 days',
+           decided_at = NOW()
+       WHERE id = $1 AND role = 'driver'
+       RETURNING *`,
+      [id, reason]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Ciclista não encontrado.' });
+    await pool.query(
+      `UPDATE driver_locations SET is_online = FALSE, is_available = FALSE WHERE driver_id = $1`,
+      [id]
+    );
+    const user = serializeAuthUser(rows[0]);
+    io.emit('driver:verification_updated', {
+      userId: user.id,
+      verification_status: 'reprovado',
+      rejection_reason: user.rejection_reason,
+      blocked_until: user.blocked_until
     });
+    res.json({ user });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -499,6 +724,8 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`EntregaLeve API + Socket.IO + Redis + PostGIS + H3 running on port ${PORT}`);
+ensureSchema().finally(() => {
+  server.listen(PORT, () => {
+    console.log(`EntregaLeve API + Socket.IO + Redis + PostGIS + H3 running on port ${PORT}`);
+  });
 });

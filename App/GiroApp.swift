@@ -70,12 +70,22 @@ struct GiroApp: App {
                         RegisterNameStepView()
                     case .registerDocument:
                         RegisterDocumentStepView()
+                    case .registerBikeType:
+                        RegisterBikeTypeStepView()
+                    case .registerBikeColor:
+                        RegisterBikeColorStepView()
+                    case .registerBikePhoto:
+                        RegisterBikePhotoStepView()
+                    case .registerFacialPhoto:
+                        RegisterFacialPhotoStepView()
                     case .registerStoreAddress:
                         RegisterStoreAddressStepView()
                     case .registerContact:
                         RegisterContactStepView()
                     case .registerPassword:
                         RegisterPasswordStepView()
+                    case .analysisPending:
+                        AnalysisPendingView()
                     case .permissionLocation(let isNewAccount):
                         LocationPermissionView(isNewAccount: isNewAccount)
                     case .permissionNotifications(let isNewAccount):

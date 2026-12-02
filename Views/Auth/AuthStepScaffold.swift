@@ -9,6 +9,7 @@ struct AuthStepScaffold<Content: View>: View {
     let errorMessage: String?
     let primaryTitle: String?
     var primaryIcon: String? = "arrow.right"
+    var isPrimaryDisabled: Bool = false
     var onBack: () -> Void
     var onPrimary: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
@@ -77,6 +78,7 @@ struct AuthStepScaffold<Content: View>: View {
                 GiroPrimaryButton(
                     title: primaryTitle,
                     systemImage: primaryIcon,
+                    isDisabled: isPrimaryDisabled,
                     action: onPrimary
                 )
                 .padding(.bottom, 12)

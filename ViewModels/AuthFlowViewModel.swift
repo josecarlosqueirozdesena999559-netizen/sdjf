@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @MainActor
 final class AuthFlowViewModel: ObservableObject {
@@ -15,9 +16,16 @@ final class AuthFlowViewModel: ObservableObject {
     @Published var storeName: String = ""
     @Published var fullName: String = ""
     @Published var document: String = ""
+    @Published var bikeType: String = ""
+    @Published var bikeColor: String = ""
+    @Published var bikePhoto: UIImage?
+    @Published var facialPhoto: UIImage?
     @Published var storeAddress: String = ""
     @Published var registerContact: String = ""
     @Published var registerPassword: String = ""
+
+    @Published var isSubmittingRegistration: Bool = false
+    @Published var isCheckingStatus: Bool = false
 
     // Authenticated user summary for clean completion state
     @Published var authenticatedAccount: GiroLocalAccount?
@@ -44,9 +52,14 @@ final class AuthFlowViewModel: ObservableObject {
         storeName = ""
         fullName = ""
         document = ""
+        bikeType = ""
+        bikeColor = ""
+        bikePhoto = nil
+        facialPhoto = nil
         storeAddress = ""
         registerContact = ""
         registerPassword = ""
+        isSubmittingRegistration = false
         go(to: .registerRole, forward: true)
     }
 
@@ -58,6 +71,11 @@ final class AuthFlowViewModel: ObservableObject {
         case .store:
             go(to: .registerStoreName, forward: true)
         }
+    }
+
+    func chooseBikeType(_ type: GiroBikeType) {
+        bikeType = type.rawValue
+        go(to: .registerBikeColor, forward: true)
     }
 
     func goBack() {
@@ -74,14 +92,28 @@ final class AuthFlowViewModel: ObservableObject {
             go(to: selectedRole == .store ? .registerStoreName : .registerRole, forward: false)
         case .registerDocument:
             go(to: .registerName, forward: false)
+        case .registerBikeType:
+            go(to: .registerDocument, forward: false)
+        case .registerBikeColor:
+            go(to: .registerBikeType, forward: false)
+        case .registerBikePhoto:
+            go(to: .registerBikeColor, forward: false)
+        case .registerFacialPhoto:
+            go(to: .registerBikePhoto, forward: false)
         case .registerStoreAddress:
             go(to: .registerDocument, forward: false)
         case .registerContact:
-            go(to: selectedRole == .store ? .registerStoreAddress : .registerDocument, forward: false)
+            go(to: selectedRole == .store ? .registerStoreAddress : .registerFacialPhoto, forward: false)
         case .registerPassword:
             go(to: .registerContact, forward: false)
+        case .analysisPending:
+            logout()
         case .permissionLocation(let isNew):
-            go(to: isNew ? .registerPassword : .loginPassword, forward: false)
+            if isNew {
+                go(to: selectedRole == .store ? .registerPassword : .analysisPending, forward: false)
+            } else {
+                go(to: .loginPassword, forward: false)
+            }
         case .permissionNotifications(let isNew):
             go(to: .permissionLocation(isNewAccount: isNew), forward: false)
         case .storeHome, .driverHome:
@@ -91,7 +123,17 @@ final class AuthFlowViewModel: ObservableObject {
 
     func enterAppHome() {
         let role = authenticatedAccount?.role ?? selectedRole
+        if role == .cyclist, let acc = authenticatedAccount, acc.verificationStatus != .approved {
+            go(to: .analysisPending, forward: false)
+            return
+        }
         go(to: role == .store ? .storeHome : .driverHome, forward: true)
+    }
+
+    func proceedAfterApproval() {
+        guard let acc = authenticatedAccount, acc.verificationStatus == .approved else { return }
+        selectedRole = acc.role
+        go(to: .permissionLocation(isNewAccount: true), forward: true)
     }
 
     func logout() {
@@ -100,72 +142,38 @@ final class AuthFlowViewModel: ObservableObject {
     }
 
     func updateCurrentName(_ newName: String) {
-        guard let acc = authenticatedAccount else { return }
-        let updated = GiroLocalAccount(
-            id: acc.id,
-            role: acc.role,
-            name: newName,
-            storeName: acc.storeName,
-            document: acc.document,
-            storeAddress: acc.storeAddress,
-            contact: acc.contact,
-            password: acc.password,
-            createdAt: acc.createdAt
-        )
-        authenticatedAccount = updated
-        var accounts = loadAccounts()
-        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
-            accounts[idx] = updated
-            saveAccounts(accounts)
-        }
+        guard var updated = authenticatedAccount else { return }
+        updated.name = newName
+        persistUpdatedAccount(updated)
     }
 
     func updateStoreProfile(storeName: String, ownerName: String, address: String) {
-        guard let acc = authenticatedAccount else { return }
-        let updated = GiroLocalAccount(
-            id: acc.id,
-            role: acc.role,
-            name: ownerName.isEmpty ? acc.name : ownerName,
-            storeName: storeName.isEmpty ? acc.storeName : storeName,
-            document: acc.document,
-            storeAddress: address.isEmpty ? acc.storeAddress : address,
-            contact: acc.contact,
-            password: acc.password,
-            createdAt: acc.createdAt
-        )
-        authenticatedAccount = updated
-        var accounts = loadAccounts()
-        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
-            accounts[idx] = updated
-            saveAccounts(accounts)
-        }
+        guard var updated = authenticatedAccount else { return }
+        if !ownerName.isEmpty { updated.name = ownerName }
+        if !storeName.isEmpty { updated.storeName = storeName }
+        if !address.isEmpty { updated.storeAddress = address }
+        persistUpdatedAccount(updated)
     }
 
     func updateCurrentPassword(current: String, next: String) -> String? {
-        guard let acc = authenticatedAccount else { return "Sessão inválida." }
-        guard current == acc.password else { return "A senha atual está incorreta." }
+        guard var updated = authenticatedAccount else { return "Sessão inválida." }
+        guard current == updated.password else { return "A senha atual está incorreta." }
         guard next.count >= 8 else { return "A nova senha precisa ter pelo menos 8 caracteres." }
 
-        let updated = GiroLocalAccount(
-            id: acc.id,
-            role: acc.role,
-            name: acc.name,
-            storeName: acc.storeName,
-            document: acc.document,
-            storeAddress: acc.storeAddress,
-            contact: acc.contact,
-            password: next,
-            createdAt: acc.createdAt
-        )
+        updated.password = next
+        persistUpdatedAccount(updated)
+        return nil
+    }
+
+    private func persistUpdatedAccount(_ updated: GiroLocalAccount) {
         authenticatedAccount = updated
         var accounts = loadAccounts()
-        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
+        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == updated.contact.lowercased() }) {
             accounts[idx] = updated
         } else {
             accounts.insert(updated, at: 0)
         }
         saveAccounts(accounts)
-        return nil
     }
 
     func deleteCurrentAccount() {
@@ -199,6 +207,11 @@ final class AuthFlowViewModel: ObservableObject {
         let saved = loadAccounts()
         if let match = saved.first(where: { $0.contact.lowercased() == normalized && $0.password == loginPassword }) {
             authenticatedAccount = match
+            if match.role == .cyclist && match.verificationStatus != .approved {
+                go(to: .analysisPending, forward: true)
+                Task { await refreshVerificationStatus() }
+                return
+            }
             go(to: .permissionLocation(isNewAccount: false), forward: true)
             return
         }
@@ -216,13 +229,44 @@ final class AuthFlowViewModel: ObservableObject {
                 storeAddress: isStore ? "Rua Central, 100" : nil,
                 contact: normalized,
                 password: loginPassword,
-                createdAt: Date()
+                createdAt: Date(),
+                verificationStatus: .approved
             )
             go(to: .permissionLocation(isNewAccount: false), forward: true)
             return
         }
 
-        errorMessage = "E-mail/telefone ou senha incorretos."
+        Task {
+            if let dto = await GiroBackendService.shared.loginAccount(contact: loginContact, password: loginPassword) {
+                let role: GiroAccountRole = dto.role == "store" ? .store : .cyclist
+                let status = GiroVerificationStatus(rawValue: dto.verification_status ?? "aprovado") ?? .approved
+                let account = GiroLocalAccount(
+                    id: UUID(),
+                    role: role,
+                    name: dto.full_name ?? "Ciclista GIRO",
+                    storeName: dto.store_name,
+                    document: dto.cpf ?? "",
+                    storeAddress: dto.store_address,
+                    contact: dto.contact ?? dto.email ?? loginContact,
+                    password: loginPassword,
+                    createdAt: Date(),
+                    bikeType: dto.bike_type,
+                    bikeColor: dto.bike_color,
+                    verificationStatus: status,
+                    rejectionReason: dto.rejection_reason,
+                    blockedUntil: parseISODate(dto.blocked_until),
+                    backendUserId: dto.id
+                )
+                persistUpdatedAccount(account)
+                if role == .cyclist && status != .approved {
+                    go(to: .analysisPending, forward: true)
+                } else {
+                    go(to: .permissionLocation(isNewAccount: false), forward: true)
+                }
+            } else {
+                errorMessage = "E-mail/telefone ou senha incorretos."
+            }
+        }
     }
 
     func submitStoreName() {
@@ -277,7 +321,18 @@ final class AuthFlowViewModel: ObservableObject {
                 errorMessage = "Informe um CPF válido com 11 números."
                 return
             }
-            go(to: .registerContact, forward: true)
+            // Enforce local 90-day CPF retention block if previously rejected
+            let saved = loadAccounts()
+            if let blocked = saved.first(where: {
+                $0.document.filter(\.isNumber) == digits &&
+                $0.verificationStatus == .rejected &&
+                ($0.blockedUntil ?? .distantPast) > Date()
+            }) {
+                let reason = blocked.rejectionReason ?? "Não aprovado na análise"
+                errorMessage = "CPF retido por 90 dias (\(reason))."
+                return
+            }
+            go(to: .registerBikeType, forward: true)
         } else {
             guard digits.count == 11 || digits.count == 14 else {
                 errorMessage = "Informe um CPF (11) ou CNPJ (14) válido."
@@ -285,6 +340,32 @@ final class AuthFlowViewModel: ObservableObject {
             }
             go(to: .registerStoreAddress, forward: true)
         }
+    }
+
+    func submitBikeColor() {
+        let cleaned = bikeColor.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.count >= 2 else {
+            errorMessage = "Informe a cor principal da sua bicicleta."
+            return
+        }
+        bikeColor = cleaned
+        go(to: .registerBikePhoto, forward: true)
+    }
+
+    func submitBikePhoto() {
+        guard bikePhoto != nil else {
+            errorMessage = "Tire uma foto da sua bicicleta pela câmera para continuar."
+            return
+        }
+        go(to: .registerFacialPhoto, forward: true)
+    }
+
+    func submitFacialPhoto() {
+        guard facialPhoto != nil else {
+            errorMessage = "Capture a foto do seu rosto pela câmera para continuar."
+            return
+        }
+        go(to: .registerContact, forward: true)
     }
 
     func submitStoreAddress() {
@@ -308,47 +389,140 @@ final class AuthFlowViewModel: ObservableObject {
     }
 
     func submitRegisterPassword() {
+        guard !isSubmittingRegistration else { return }
         guard registerPassword.count >= 8 else {
             errorMessage = "A senha precisa ter pelo menos 8 caracteres."
             return
         }
 
+        if selectedRole == .cyclist {
+            guard !bikeType.isEmpty, !bikeColor.isEmpty,
+                  let bikeData = bikePhoto?.jpegData(compressionQuality: 0.72),
+                  let faceData = facialPhoto?.jpegData(compressionQuality: 0.72) else {
+                errorMessage = "Complete os dados da bicicleta e o reconhecimento facial antes de enviar."
+                return
+            }
+
+            isSubmittingRegistration = true
+            let draft = GiroLocalAccount(
+                id: UUID(),
+                role: .cyclist,
+                name: fullName,
+                storeName: nil,
+                document: document,
+                storeAddress: nil,
+                contact: registerContact,
+                password: registerPassword,
+                createdAt: Date(),
+                bikeType: bikeType,
+                bikeColor: bikeColor,
+                bikePhotoData: bikeData,
+                facialPhotoData: faceData,
+                verificationStatus: .pendingAnalysis
+            )
+
+            Task {
+                let result = await GiroBackendService.shared.registerAccount(draft)
+                isSubmittingRegistration = false
+
+                var finalAccount = draft
+                switch result {
+                case .rejectedByServer(let serverError):
+                    errorMessage = serverError
+                    return
+                case .synced(let dto):
+                    finalAccount.backendUserId = dto.id
+                    if let rawStatus = dto.verification_status,
+                       let parsed = GiroVerificationStatus(rawValue: rawStatus) {
+                        finalAccount.verificationStatus = parsed
+                    }
+                case .offlineOrUnconfigured:
+                    break
+                }
+
+                persistUpdatedAccount(finalAccount)
+                UserDefaults.standard.set("\(bikeType) · \(bikeColor)", forKey: "giro_driver_bike_model_v1")
+                UserDefaults.standard.set(faceData, forKey: "giro_driver_avatar_jpeg_v1")
+                go(to: .analysisPending, forward: true)
+            }
+            return
+        }
+
         let newAccount = GiroLocalAccount(
             id: UUID(),
-            role: selectedRole,
+            role: .store,
             name: fullName,
-            storeName: selectedRole == .store ? storeName : nil,
+            storeName: storeName,
             document: document,
-            storeAddress: selectedRole == .store ? storeAddress : nil,
+            storeAddress: storeAddress,
             contact: registerContact,
             password: registerPassword,
-            createdAt: Date()
+            createdAt: Date(),
+            verificationStatus: .approved
         )
 
-        var accounts = loadAccounts()
-        accounts.removeAll { $0.contact.lowercased() == newAccount.contact.lowercased() }
-        accounts.insert(newAccount, at: 0)
-        saveAccounts(accounts)
+        isSubmittingRegistration = true
+        Task {
+            let result = await GiroBackendService.shared.registerAccount(newAccount)
+            isSubmittingRegistration = false
+            var finalAccount = newAccount
+            if case .rejectedByServer(let serverError) = result {
+                errorMessage = serverError
+                return
+            } else if case .synced(let dto) = result {
+                finalAccount.backendUserId = dto.id
+            }
+            persistUpdatedAccount(finalAccount)
+            go(to: .permissionLocation(isNewAccount: true), forward: true)
+        }
+    }
 
-        authenticatedAccount = newAccount
-        go(to: .permissionLocation(isNewAccount: true), forward: true)
+    func refreshVerificationStatus() async {
+        guard var acc = authenticatedAccount else { return }
+        isCheckingStatus = true
+        defer { isCheckingStatus = false }
+
+        if let dto = await GiroBackendService.shared.fetchVerificationStatus(userId: acc.backendUserId, contact: acc.contact) {
+            acc.backendUserId = dto.id
+            if let rawStatus = dto.verification_status,
+               let parsed = GiroVerificationStatus(rawValue: rawStatus) {
+                acc.verificationStatus = parsed
+            }
+            acc.rejectionReason = dto.rejection_reason
+            acc.blockedUntil = parseISODate(dto.blocked_until)
+            persistUpdatedAccount(acc)
+        } else {
+            // Re-read local storage in case status was updated locally
+            let saved = loadAccounts()
+            if let fresh = saved.first(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
+                authenticatedAccount = fresh
+            }
+        }
     }
 
     // MARK: - Progress Indicator
     var registerStepProgress: Double? {
         switch route {
         case .registerRole:
-            return 0.14
+            return selectedRole == .store ? 0.14 : 0.11
         case .registerStoreName:
             return 0.28
         case .registerName:
-            return selectedRole == .store ? 0.42 : 0.34
+            return selectedRole == .store ? 0.42 : 0.22
         case .registerDocument:
-            return selectedRole == .store ? 0.56 : 0.54
+            return selectedRole == .store ? 0.56 : 0.33
+        case .registerBikeType:
+            return 0.44
+        case .registerBikeColor:
+            return 0.55
+        case .registerBikePhoto:
+            return 0.66
+        case .registerFacialPhoto:
+            return 0.77
         case .registerStoreAddress:
             return 0.70
         case .registerContact:
-            return selectedRole == .store ? 0.84 : 0.76
+            return selectedRole == .store ? 0.84 : 0.88
         case .registerPassword:
             return 1.0
         case .loginContact:
@@ -358,6 +532,15 @@ final class AuthFlowViewModel: ObservableObject {
         default:
             return nil
         }
+    }
+
+    private func parseISODate(_ raw: String?) -> Date? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = fmt.date(from: raw) { return d }
+        fmt.formatOptions = [.withInternetDateTime]
+        return fmt.date(from: raw)
     }
 
     // MARK: - Local Persistence

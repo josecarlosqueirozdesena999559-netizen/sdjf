@@ -2,14 +2,23 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 
 CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
-  role VARCHAR(20) NOT NULL CHECK (role IN ('user', 'driver')),
+  role VARCHAR(20) NOT NULL CHECK (role IN ('user', 'driver', 'store')),
   full_name VARCHAR(160) NOT NULL,
+  store_name VARCHAR(160),
+  store_address TEXT,
   cpf VARCHAR(20) NOT NULL,
+  contact VARCHAR(160),
   email VARCHAR(160) UNIQUE NOT NULL,
   password_hash TEXT NOT NULL,
-  transport_type VARCHAR(20) DEFAULT 'Bicicleta',
+  transport_type VARCHAR(40) DEFAULT 'Bicicleta',
+  bike_type VARCHAR(80),
+  bike_color VARCHAR(60),
   facial_photo_base64 TEXT,
   transport_photo_base64 TEXT,
+  verification_status VARCHAR(20) NOT NULL DEFAULT 'aprovado' CHECK (verification_status IN ('em_analise', 'aprovado', 'reprovado')),
+  rejection_reason TEXT,
+  blocked_until TIMESTAMPTZ,
+  decided_at TIMESTAMPTZ,
   rating NUMERIC(3,2) DEFAULT 4.95,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );

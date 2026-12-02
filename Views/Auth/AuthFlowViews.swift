@@ -184,6 +184,161 @@ struct RegisterDocumentStepView: View {
     }
 }
 
+// MARK: - Register Step (Ciclista): Tipo da Bicicleta
+struct RegisterBikeTypeStepView: View {
+    @EnvironmentObject private var auth: AuthFlowViewModel
+
+    var body: some View {
+        AuthStepScaffold(
+            progress: auth.registerStepProgress,
+            title: "Qual o tipo da sua bike?",
+            subtitle: "Escolha o modelo que você usa nas entregas.",
+            errorMessage: auth.errorMessage,
+            primaryTitle: nil,
+            onBack: { auth.goBack() }
+        ) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    ForEach(GiroBikeType.allCases) { type in
+                        let isSelected = auth.bikeType == type.rawValue
+                        Button {
+                            auth.chooseBikeType(type)
+                        } label: {
+                            HStack(spacing: 16) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(type.rawValue)
+                                        .font(.giro(16, weight: .bold))
+                                        .foregroundStyle(isSelected ? GiroColors.accent : GiroColors.textPrimary)
+
+                                    Text(type.subtitle)
+                                        .font(.giro(13.5, weight: .regular))
+                                        .foregroundStyle(GiroColors.textSecondary)
+                                        .multilineTextAlignment(.leading)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: isSelected ? "checkmark" : "chevron.right")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(isSelected ? GiroColors.accent : GiroColors.textSecondary)
+                            }
+                            .padding(.vertical, 16)
+                            .overlay(alignment: .bottom) {
+                                Rectangle()
+                                    .fill(GiroColors.hairline)
+                                    .frame(height: 1)
+                            }
+                        }
+                        .buttonStyle(GiroScaleButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Register Step (Ciclista): Cor da Bicicleta
+struct RegisterBikeColorStepView: View {
+    @EnvironmentObject private var auth: AuthFlowViewModel
+
+    private let columns = [
+        GridItem(.adaptive(minimum: 96), spacing: 8)
+    ]
+
+    var body: some View {
+        AuthStepScaffold(
+            progress: auth.registerStepProgress,
+            title: "Qual a cor da bicicleta?",
+            subtitle: "Informe a cor principal para identificação.",
+            errorMessage: auth.errorMessage,
+            primaryTitle: "Continuar",
+            onBack: { auth.goBack() },
+            onPrimary: { auth.submitBikeColor() }
+        ) {
+            VStack(alignment: .leading, spacing: 18) {
+                GiroSingleTextField(
+                    placeholder: "Ex.: Preta, Azul, Prata",
+                    text: $auth.bikeColor,
+                    autocapitalization: .words,
+                    onSubmit: { auth.submitBikeColor() }
+                )
+
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+                    ForEach(GiroBikeColorOption.presets) { preset in
+                        let isSelected = auth.bikeColor.trimmingCharacters(in: .whitespacesAndNewlines)
+                            .caseInsensitiveCompare(preset.name) == .orderedSame
+                        Button {
+                            auth.bikeColor = preset.name
+                        } label: {
+                            HStack(spacing: 7) {
+                                Circle()
+                                    .fill(Color(hex: preset.hex))
+                                    .frame(width: 11, height: 11)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                                    )
+
+                                Text(preset.name)
+                                    .font(.giro(13, weight: .semibold))
+                                    .foregroundStyle(isSelected ? GiroColors.accent : GiroColors.textPrimary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .background(GiroColors.surface)
+                            .clipShape(Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(isSelected ? GiroColors.accent : GiroColors.hairline, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(GiroScaleButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Register Step (Ciclista): Foto da Bicicleta (Câmera)
+struct RegisterBikePhotoStepView: View {
+    @EnvironmentObject private var auth: AuthFlowViewModel
+
+    var body: some View {
+        AuthStepScaffold(
+            progress: auth.registerStepProgress,
+            title: "Foto da sua bicicleta",
+            subtitle: "Use a câmera agora para mostrar sua bike inteira.",
+            errorMessage: auth.errorMessage,
+            primaryTitle: "Continuar",
+            onBack: { auth.goBack() },
+            onPrimary: { auth.submitBikePhoto() }
+        ) {
+            GiroBikeCameraStage(capturedImage: $auth.bikePhoto)
+        }
+    }
+}
+
+// MARK: - Register Step (Ciclista): Reconhecimento Facial (Estilo Banco)
+struct RegisterFacialPhotoStepView: View {
+    @EnvironmentObject private var auth: AuthFlowViewModel
+
+    var body: some View {
+        AuthStepScaffold(
+            progress: auth.registerStepProgress,
+            title: "Reconhecimento facial",
+            subtitle: "Centralize seu rosto no oval em um local iluminado.",
+            errorMessage: auth.errorMessage,
+            primaryTitle: "Continuar",
+            onBack: { auth.goBack() },
+            onPrimary: { auth.submitFacialPhoto() }
+        ) {
+            GiroFacialCaptureStage(capturedImage: $auth.facialPhoto)
+        }
+    }
+}
+
 // MARK: - Register Step (Loja): Endereço da Loja (Puxa automaticamente pelo GPS)
 struct RegisterStoreAddressStepView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
@@ -276,14 +431,19 @@ struct RegisterContactStepView: View {
 struct RegisterPasswordStepView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
 
+    private var isCyclist: Bool { auth.selectedRole == .cyclist }
+
     var body: some View {
         AuthStepScaffold(
             progress: auth.registerStepProgress,
             title: "Crie uma senha",
             subtitle: "Use pelo menos 8 caracteres para proteger sua conta.",
             errorMessage: auth.errorMessage,
-            primaryTitle: "Criar conta",
-            primaryIcon: "checkmark",
+            primaryTitle: auth.isSubmittingRegistration
+                ? "Enviando..."
+                : (isCyclist ? "Enviar para análise" : "Criar conta"),
+            primaryIcon: isCyclist ? "paperplane.fill" : "checkmark",
+            isPrimaryDisabled: auth.isSubmittingRegistration,
             onBack: { auth.goBack() },
             onPrimary: { auth.submitRegisterPassword() }
         ) {
@@ -293,6 +453,222 @@ struct RegisterPasswordStepView: View {
                 submitLabel: .done,
                 onSubmit: { auth.submitRegisterPassword() }
             )
+        }
+    }
+}
+
+// MARK: - Cyclist Verification Analysis Screen (Until Admin Approves)
+struct AnalysisPendingView: View {
+    @EnvironmentObject private var auth: AuthFlowViewModel
+
+    private var account: GiroLocalAccount? { auth.authenticatedAccount }
+    private var status: GiroVerificationStatus { account?.verificationStatus ?? .pendingAnalysis }
+
+    private var bikeSummaryText: String {
+        let type = account?.bikeType ?? "Bicicleta"
+        let color = account?.bikeColor ?? ""
+        return color.isEmpty ? type : "\(type) · \(color)"
+    }
+
+    private var blockedDateText: String {
+        guard let until = account?.blockedUntil else { return "90 dias" }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "pt_BR")
+        fmt.dateStyle = .short
+        return fmt.string(from: until)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Clean Top Bar: GIRO Logo + Status Pill
+            HStack {
+                Image("giro_logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 22)
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(statusColor)
+                        .frame(width: 7, height: 7)
+                    Text(status.label)
+                        .font(.giro(12.5, weight: .bold))
+                        .foregroundStyle(statusColor)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(GiroColors.surface)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(statusColor.opacity(0.45), lineWidth: 1))
+            }
+            .padding(.top, 10)
+            .padding(.bottom, 26)
+
+            // Hero Header
+            VStack(alignment: .leading, spacing: 14) {
+                Image(status == .approved ? "illo_shield" : (status == .rejected ? "illo_shield" : "illo_camera"))
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 68, height: 68)
+
+                Text(heroTitle)
+                    .font(.giro(28, weight: .heavy))
+                    .tracking(-0.6)
+                    .foregroundStyle(GiroColors.textPrimary)
+
+                Text(heroSubtitle)
+                    .font(.giro(15, weight: .regular))
+                    .foregroundStyle(GiroColors.textSecondary)
+                    .lineSpacing(3)
+            }
+            .padding(.bottom, 26)
+
+            // Clean Checklist Rows (Zero Boxes, Hairline Dividers)
+            VStack(spacing: 0) {
+                checklistRow(
+                    assetIcon: "illo_user",
+                    title: "Dados e bicicleta",
+                    subtitle: "\(account?.name ?? "Ciclista") · \(bikeSummaryText)"
+                )
+
+                checklistRow(
+                    assetIcon: "illo_camera",
+                    title: "Reconhecimento facial e foto da bike",
+                    subtitle: "Imagens capturadas ao vivo pela câmera"
+                )
+
+                checklistRow(
+                    assetIcon: "illo_shield",
+                    title: thirdRowTitle,
+                    subtitle: thirdRowSubtitle,
+                    highlightColor: status == .approved ? GiroColors.accent : (status == .rejected ? GiroColors.danger : nil)
+                )
+            }
+
+            Spacer(minLength: 20)
+
+            // Bottom Actions
+            VStack(spacing: 10) {
+                if status == .approved {
+                    GiroPrimaryButton(title: "Continuar para o app", systemImage: "arrow.right") {
+                        auth.proceedAfterApproval()
+                    }
+                } else if status == .pendingAnalysis {
+                    GiroPrimaryButton(
+                        title: auth.isCheckingStatus ? "Verificando..." : "Atualizar status",
+                        systemImage: "arrow.clockwise",
+                        isDisabled: auth.isCheckingStatus
+                    ) {
+                        Task { await auth.refreshVerificationStatus() }
+                    }
+                } else {
+                    GiroSecondaryButton(title: "Entrar com outra conta") {
+                        auth.logout()
+                    }
+                }
+
+                if status != .rejected {
+                    Button {
+                        auth.logout()
+                    } label: {
+                        Text("Entrar com outra conta")
+                            .font(.giro(14.5, weight: .semibold))
+                            .foregroundStyle(GiroColors.textSecondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                    }
+                }
+            }
+            .padding(.bottom, 12)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(GiroColors.background.ignoresSafeArea())
+        .task {
+            while !Task.isCancelled,
+                  (auth.authenticatedAccount?.verificationStatus ?? .pendingAnalysis) == .pendingAnalysis {
+                await auth.refreshVerificationStatus()
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+            }
+        }
+    }
+
+    private var statusColor: Color {
+        switch status {
+        case .pendingAnalysis: return Color(hex: 0xFFC53D)
+        case .approved: return GiroColors.accent
+        case .rejected: return GiroColors.danger
+        }
+    }
+
+    private var heroTitle: String {
+        switch status {
+        case .pendingAnalysis: return "Cadastro em análise"
+        case .approved: return "Cadastro aprovado!"
+        case .rejected: return "Cadastro reprovado"
+        }
+    }
+
+    private var heroSubtitle: String {
+        switch status {
+        case .pendingAnalysis:
+            return "Recebemos seus documentos, dados da bicicleta e reconhecimento facial. O acesso às entregas será liberado após a aprovação do admin."
+        case .approved:
+            return "Seus documentos e reconhecimento facial foram verificados pelo admin. Agora você já pode ficar online e fazer entregas."
+        case .rejected:
+            let reason = account?.rejectionReason ?? "Documentos ou fotos não aprovados na verificação."
+            return "Motivo: \(reason) O CPF informado ficará retido por 90 dias (até \(blockedDateText))."
+        }
+    }
+
+    private var thirdRowTitle: String {
+        switch status {
+        case .pendingAnalysis: return "Aguardando aprovação do admin"
+        case .approved: return "Documentos aprovados"
+        case .rejected: return "CPF retido por 90 dias"
+        }
+    }
+
+    private var thirdRowSubtitle: String {
+        switch status {
+        case .pendingAnalysis: return "Você poderá acessar o mapa assim que o admin liberar"
+        case .approved: return "Conta liberada para entregas de bike"
+        case .rejected: return "Novo cadastro liberado somente após \(blockedDateText)"
+        }
+    }
+
+    private func checklistRow(
+        assetIcon: String,
+        title: String,
+        subtitle: String,
+        highlightColor: Color? = nil
+    ) -> some View {
+        HStack(spacing: 14) {
+            Image(assetIcon)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 40, height: 40)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.giro(15.5, weight: .bold))
+                    .foregroundStyle(highlightColor ?? GiroColors.textPrimary)
+
+                Text(subtitle)
+                    .font(.giro(13, weight: .regular))
+                    .foregroundStyle(GiroColors.textSecondary)
+                    .lineLimit(2)
+            }
+
+            Spacer()
+        }
+        .padding(.vertical, 15)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(GiroColors.hairline)
+                .frame(height: 1)
         }
     }
 }
