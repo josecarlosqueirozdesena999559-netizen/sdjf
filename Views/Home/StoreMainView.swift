@@ -4,11 +4,13 @@ import UIKit
 enum StoreTab: String, CaseIterable {
     case inicio = "Início"
     case entregas = "Entregas"
+    case perfil = "Perfil"
 
     var systemImage: String {
         switch self {
         case .inicio: return "map.fill"
         case .entregas: return "shippingbox.fill"
+        case .perfil: return "storefront.fill"
         }
     }
 }
@@ -16,14 +18,11 @@ enum StoreTab: String, CaseIterable {
 struct StoreMainView: View {
     @EnvironmentObject private var auth: AuthFlowViewModel
     @EnvironmentObject private var permissions: PermissionsManager
+    @EnvironmentObject private var voiceNavigator: VoiceNavigator
 
+    @StateObject private var storeVM = StoreDeliveryViewModel()
     @State private var selectedTab: StoreTab = .inicio
-    @State private var isComposing = false
-    @State private var clientName = ""
-    @State private var clientWhatsapp = ""
-    @State private var dropoffAddress = ""
-    @State private var paymentMethod = "Pix"
-    @State private var isSearchingCyclist = false
+    @State private var selectedRatingStars = 5
 
     private var storeName: String {
         auth.authenticatedAccount?.storeName ?? "Minha Loja"
@@ -40,12 +39,16 @@ struct StoreMainView: View {
                 case .inicio:
                     storeMapTab
                 case .entregas:
-                    GiroColors.background.ignoresSafeArea()
+                    StoreDeliveriesView(storeVM: storeVM) {
+                        selectedTab = .inicio
+                    }
+                case .perfil:
+                    StoreProfileView(storeVM: storeVM)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Clean Native Bottom Tab Bar (Início + Entregas)
+            // Clean Native Bottom Tab Bar (Início, Entregas, Perfil)
             HStack(spacing: 0) {
                 ForEach(StoreTab.allCases, id: \.self) { tab in
                     Button {
@@ -87,12 +90,12 @@ struct StoreMainView: View {
 
             // Top Floating Bar
             VStack {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     HStack(spacing: 8) {
                         Image("giro_logo")
                             .resizable()
                             .scaledToFit()
-                            .frame(height: 15)
+                            .frame(height: 14)
 
                         Rectangle()
                             .fill(GiroColors.borderStrong)
@@ -103,7 +106,7 @@ struct StoreMainView: View {
                             .foregroundStyle(GiroColors.textPrimary)
                             .lineLimit(1)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 13)
                     .frame(height: 40)
                     .background(GiroColors.background.opacity(0.88))
                     .clipShape(Capsule())
@@ -119,23 +122,32 @@ struct StoreMainView: View {
                             .font(.giro(12.5, weight: .semibold))
                             .foregroundStyle(GiroColors.textPrimary)
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 11)
                     .frame(height: 40)
                     .background(GiroColors.background.opacity(0.88))
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(GiroColors.borderStrong, lineWidth: 1))
 
+                    // Voice Narration Toggle (Mute / Unmute)
                     Button {
-                        auth.logout()
+                        voiceNavigator.toggleVoice()
                     } label: {
-                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                        Image(systemName: voiceNavigator.isVoiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                            .symbolRenderingMode(.hierarchical)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(GiroColors.textPrimary)
+                            .foregroundStyle(voiceNavigator.isVoiceEnabled ? GiroColors.accent : GiroColors.textSecondary)
                             .frame(width: 40, height: 40)
                             .background(GiroColors.background.opacity(0.88))
                             .clipShape(Circle())
-                            .overlay(Circle().stroke(GiroColors.borderStrong, lineWidth: 1))
+                            .overlay(
+                                Circle()
+                                    .stroke(
+                                        voiceNavigator.isVoiceEnabled ? GiroColors.accent.opacity(0.45) : GiroColors.borderStrong,
+                                        lineWidth: 1
+                                    )
+                            )
                     }
+                    .accessibilityLabel(voiceNavigator.isVoiceEnabled ? "Desativar narração" : "Ativar narração")
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 10)
@@ -150,116 +162,15 @@ struct StoreMainView: View {
                     .frame(width: 38, height: 4)
                     .frame(maxWidth: .infinity)
 
-                if isSearchingCyclist {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ProgressView()
-                            .tint(GiroColors.accent)
-
-                        Text("Procurando ciclista próximo...")
-                            .font(.giro(18, weight: .heavy))
-                            .foregroundStyle(GiroColors.textPrimary)
-
-                        Text("Enviando corrida para as bikes mais próximas da loja.")
-                            .font(.giro(13.5, weight: .regular))
-                            .foregroundStyle(GiroColors.textSecondary)
-
-                        GiroSecondaryButton(title: "Cancelar busca") {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                isSearchingCyclist = false
-                            }
-                        }
-                    }
-                } else if isComposing {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 12) {
-                            GiroBackButton {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                    isComposing = false
-                                }
-                            }
-                            Text("Nova entrega")
-                                .font(.giro(18, weight: .heavy))
-                                .foregroundStyle(GiroColors.textPrimary)
-                        }
-
-                        storeComposeField(icon: "person.fill", placeholder: "Nome da cliente", text: $clientName)
-                        storeComposeField(icon: "phone.fill", placeholder: "WhatsApp da cliente", text: $clientWhatsapp, keyboard: .phonePad)
-                        storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endereço da cliente", text: $dropoffAddress)
-
-                        HStack(spacing: 8) {
-                            ForEach(["Pix", "Dinheiro"], id: \.self) { method in
-                                Button {
-                                    paymentMethod = method
-                                } label: {
-                                    Text(method)
-                                        .font(.giro(13, weight: .semibold))
-                                        .foregroundStyle(paymentMethod == method ? GiroColors.background : GiroColors.textSecondary)
-                                        .padding(.horizontal, 14)
-                                        .frame(height: 34)
-                                        .background(paymentMethod == method ? GiroColors.accent : GiroColors.surface)
-                                        .clipShape(Capsule())
-                                }
-                            }
-                            Spacer()
-                        }
-
-                        GiroPrimaryButton(
-                            title: "Chamar ciclista",
-                            systemImage: "arrow.right",
-                            isDisabled: clientName.trimmingCharacters(in: .whitespaces).isEmpty || dropoffAddress.trimmingCharacters(in: .whitespaces).isEmpty
-                        ) {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                isSearchingCyclist = true
-                            }
-                        }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(GiroColors.accent)
-                                .frame(width: 8, height: 8)
-                            Text(storeAddress)
-                                .font(.giro(13, weight: .medium))
-                                .foregroundStyle(GiroColors.textSecondary)
-                                .lineLimit(1)
-                        }
-
-                        Button {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                                isComposing = true
-                            }
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 17, weight: .bold))
-                                    .foregroundStyle(GiroColors.accent)
-
-                                Text("Para onde vai a entrega?")
-                                    .font(.giro(16, weight: .bold))
-                                    .foregroundStyle(GiroColors.textPrimary)
-
-                                Spacer()
-
-                                Text("Agora")
-                                    .font(.giro(12, weight: .semibold))
-                                    .foregroundStyle(GiroColors.textSecondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(GiroColors.background)
-                                    .clipShape(Capsule())
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(height: 54)
-                            .background(GiroColors.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(GiroColors.borderStrong, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(GiroScaleButtonStyle())
-                    }
+                switch storeVM.phase {
+                case .idle:
+                    idleSheetContent
+                case .composing:
+                    composeSheetContent
+                case .searching:
+                    searchingSheetContent
+                case .comingToStore, .arrivedAtStore, .outForDelivery, .delivered:
+                    trackingSheetContent
                 }
             }
             .padding(.horizontal, 18)
@@ -274,6 +185,251 @@ struct StoreMainView: View {
             .shadow(color: .black.opacity(0.6), radius: 24, y: 8)
             .padding(.horizontal, 12)
             .padding(.bottom, 14)
+        }
+    }
+
+    // MARK: - Sheet Stages
+    private var idleSheetContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(GiroColors.accent)
+                    .frame(width: 8, height: 8)
+                Text(storeAddress)
+                    .font(.giro(13, weight: .medium))
+                    .foregroundStyle(GiroColors.textSecondary)
+                    .lineLimit(1)
+            }
+
+            Button {
+                storeVM.openCompose()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(GiroColors.accent)
+
+                    Text("Para onde vai a entrega?")
+                        .font(.giro(16, weight: .bold))
+                        .foregroundStyle(GiroColors.textPrimary)
+
+                    Spacer()
+
+                    Text("Agora")
+                        .font(.giro(12, weight: .semibold))
+                        .foregroundStyle(GiroColors.textSecondary)
+                }
+                .padding(.horizontal, 16)
+                .frame(height: 54)
+                .background(GiroColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(GiroScaleButtonStyle())
+        }
+    }
+
+    private var composeSheetContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                GiroBackButton {
+                    storeVM.cancelCompose()
+                }
+                Text("Nova entrega")
+                    .font(.giro(18, weight: .heavy))
+                    .foregroundStyle(GiroColors.textPrimary)
+            }
+
+            storeComposeField(icon: "person.fill", placeholder: "Nome da cliente", text: $storeVM.clientName)
+            storeComposeField(icon: "phone.fill", placeholder: "WhatsApp da cliente", text: $storeVM.clientWhatsapp, keyboard: .phonePad)
+            storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endereço da cliente", text: $storeVM.dropoffAddress)
+
+            HStack(spacing: 16) {
+                ForEach(["Pix", "Dinheiro"], id: \.self) { method in
+                    Button {
+                        storeVM.paymentMethod = method
+                    } label: {
+                        Text(method)
+                            .font(.giro(14, weight: storeVM.paymentMethod == method ? .bold : .medium))
+                            .foregroundStyle(storeVM.paymentMethod == method ? GiroColors.accent : GiroColors.textSecondary)
+                    }
+                }
+                Spacer()
+            }
+            .padding(.vertical, 4)
+
+            GiroPrimaryButton(
+                title: "Chamar ciclista",
+                systemImage: nil,
+                isDisabled: storeVM.clientName.trimmingCharacters(in: .whitespaces).isEmpty ||
+                    storeVM.dropoffAddress.trimmingCharacters(in: .whitespaces).isEmpty
+            ) {
+                storeVM.callCyclist(voice: voiceNavigator)
+            }
+        }
+    }
+
+    private var searchingSheetContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ProgressView()
+                .tint(GiroColors.accent)
+
+            Text("Chamando ciclista mais próximo...")
+                .font(.giro(18, weight: .heavy))
+                .foregroundStyle(GiroColors.textPrimary)
+
+            Text("Enviando corrida para as bikes próximas da sua loja.")
+                .font(.giro(13.5, weight: .regular))
+                .foregroundStyle(GiroColors.textSecondary)
+
+            GiroSecondaryButton(title: "Cancelar busca") {
+                storeVM.cancelSearch()
+            }
+        }
+    }
+
+    private var trackingSheetContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let delivery = storeVM.activeDelivery {
+                // Status Header
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(phaseEyebrow)
+                            .font(.giro(12, weight: .bold))
+                            .foregroundStyle(GiroColors.accent)
+
+                        Text(phaseHeadline(delivery: delivery))
+                            .font(.giro(19, weight: .heavy))
+                            .foregroundStyle(GiroColors.textPrimary)
+                    }
+
+                    Spacer()
+
+                    Text("Cód. \(delivery.code)")
+                        .font(.giro(13, weight: .bold))
+                        .foregroundStyle(GiroColors.textPrimary)
+                }
+
+                // Rider Info (Clean, No Heavy Box)
+                HStack(spacing: 12) {
+                    Image("illo_user")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 42, height: 42)
+                        .clipShape(Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(delivery.riderName)
+                            .font(.giro(15.5, weight: .bold))
+                            .foregroundStyle(GiroColors.textPrimary)
+
+                        HStack(spacing: 4) {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color(hex: 0xFFC53D))
+                            Text(
+                                "\(String(format: "%.1f", storeVM.riderAverageRating).replacingOccurrences(of: ".", with: ",")) (\(storeVM.riderRatingsCount)) · Bicicleta urbana"
+                            )
+                            .font(.giro(12.5, weight: .medium))
+                            .foregroundStyle(GiroColors.textSecondary)
+                        }
+                    }
+
+                    Spacer()
+
+                    if let waURL = storeVM.whatsappURL(for: delivery) {
+                        Link(destination: waURL) {
+                            Text("WhatsApp")
+                                .font(.giro(12.5, weight: .semibold))
+                                .foregroundStyle(GiroColors.textPrimary)
+                                .padding(.horizontal, 11)
+                                .frame(height: 30)
+                                .overlay(Capsule().stroke(GiroColors.borderStrong, lineWidth: 1))
+                        }
+                    }
+                }
+
+                // Client destination
+                Text("\(delivery.clientName) · \(delivery.address)")
+                    .font(.giro(13, weight: .regular))
+                    .foregroundStyle(GiroColors.textSecondary)
+                    .lineLimit(1)
+
+                // Dynamic Phase Actions
+                switch storeVM.phase {
+                case .comingToStore:
+                    GiroSecondaryButton(title: "Confirmar que o ciclista chegou") {
+                        storeVM.confirmArrivedNow(voice: voiceNavigator)
+                    }
+                case .arrivedAtStore:
+                    GiroPrimaryButton(title: "Iniciar entrega", systemImage: nil) {
+                        storeVM.startDeliveryToCustomer(voice: voiceNavigator)
+                    }
+                case .outForDelivery:
+                    GiroSecondaryButton(title: "Marcar como entregue") {
+                        storeVM.completeActiveDelivery(voice: voiceNavigator)
+                    }
+                case .delivered:
+                    if !storeVM.didRateActiveRider {
+                        VStack(spacing: 10) {
+                            Text("Avaliar \(delivery.riderName.split(separator: " ").first.map(String.init) ?? "ciclista")")
+                                .font(.giro(14, weight: .bold))
+                                .foregroundStyle(GiroColors.textPrimary)
+
+                            HStack(spacing: 12) {
+                                ForEach(1...5, id: \.self) { star in
+                                    Button {
+                                        selectedRatingStars = star
+                                    } label: {
+                                        Image(systemName: star <= selectedRatingStars ? "star.fill" : "star")
+                                            .font(.system(size: 26))
+                                            .foregroundStyle(star <= selectedRatingStars ? Color(hex: 0xFFC53D) : GiroColors.textSecondary)
+                                    }
+                                }
+                            }
+
+                            GiroPrimaryButton(title: "Enviar avaliação", systemImage: nil) {
+                                storeVM.rateActiveRider(stars: selectedRatingStars)
+                            }
+                        }
+                    } else {
+                        Text("Avaliação enviada! Obrigado.")
+                            .font(.giro(13.5, weight: .bold))
+                            .foregroundStyle(GiroColors.accent)
+                    }
+
+                    GiroSecondaryButton(title: "Nova entrega") {
+                        selectedRatingStars = 5
+                        storeVM.resetForNewDelivery()
+                    }
+                default:
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    private var phaseEyebrow: String {
+        switch storeVM.phase {
+        case .comingToStore: return "Ciclista indo para a loja"
+        case .arrivedAtStore: return "Na porta da loja"
+        case .outForDelivery: return "Saiu para entrega"
+        case .delivered: return "Entrega concluída"
+        default: return ""
+        }
+    }
+
+    private func phaseHeadline(delivery: StoreDeliveryRecord) -> String {
+        switch storeVM.phase {
+        case .comingToStore:
+            return "Está a \(storeVM.remainingMetersToStore) m de você"
+        case .arrivedAtStore:
+            return "Seu motorista acabou de chegar"
+        case .outForDelivery:
+            return "A caminho de \(delivery.clientName)"
+        case .delivered:
+            return "Encomenda entregue!"
+        default:
+            return ""
         }
     }
 
@@ -299,13 +455,11 @@ struct StoreMainView: View {
             .tint(GiroColors.accent)
             .keyboardType(keyboard)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
-        .background(GiroColors.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(GiroColors.hairline, lineWidth: 1)
-        )
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(GiroColors.hairline)
+                .frame(height: 1)
+        }
     }
 }

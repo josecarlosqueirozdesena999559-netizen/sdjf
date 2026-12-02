@@ -120,6 +120,27 @@ final class AuthFlowViewModel: ObservableObject {
         }
     }
 
+    func updateStoreProfile(storeName: String, ownerName: String, address: String) {
+        guard let acc = authenticatedAccount else { return }
+        let updated = GiroLocalAccount(
+            id: acc.id,
+            role: acc.role,
+            name: ownerName.isEmpty ? acc.name : ownerName,
+            storeName: storeName.isEmpty ? acc.storeName : storeName,
+            document: acc.document,
+            storeAddress: address.isEmpty ? acc.storeAddress : address,
+            contact: acc.contact,
+            password: acc.password,
+            createdAt: acc.createdAt
+        )
+        authenticatedAccount = updated
+        var accounts = loadAccounts()
+        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
+            accounts[idx] = updated
+            saveAccounts(accounts)
+        }
+    }
+
     func updateCurrentPassword(current: String, next: String) -> String? {
         guard let acc = authenticatedAccount else { return "Sessão inválida." }
         guard current == acc.password else { return "A senha atual está incorreta." }
