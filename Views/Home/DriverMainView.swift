@@ -126,6 +126,8 @@ struct DriverMainView: View {
                             Text("Online")
                                 .font(.giro(13, weight: .bold))
                                 .foregroundStyle(GiroColors.textPrimary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
 
                             Button {
                                 withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
@@ -168,6 +170,8 @@ struct DriverMainView: View {
                             Text("Offline")
                                 .font(.giro(13, weight: .bold))
                                 .foregroundStyle(GiroColors.textSecondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, 13)
                         .frame(height: 40)
@@ -184,7 +188,9 @@ struct DriverMainView: View {
                     Text("R$ 0,00")
                         .font(.giro(13.5, weight: .heavy))
                         .foregroundStyle(GiroColors.accent)
-                        .padding(.horizontal, 15)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 14)
                         .frame(height: 40)
                         .background(GiroColors.background.opacity(0.88))
                         .clipShape(Capsule())
@@ -210,18 +216,6 @@ struct DriverMainView: View {
                             )
                     }
                     .accessibilityLabel(voiceNavigator.isVoiceEnabled ? "Desativar narração" : "Ativar narração")
-
-                    Button {
-                        auth.logout()
-                    } label: {
-                        Image(systemName: "rectangle.portrait.and.arrow.right")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(GiroColors.textPrimary)
-                            .frame(width: 40, height: 40)
-                            .background(GiroColors.background.opacity(0.88))
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(GiroColors.borderStrong, lineWidth: 1))
-                    }
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 10)

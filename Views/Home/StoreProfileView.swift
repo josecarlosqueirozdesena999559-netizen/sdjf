@@ -102,17 +102,8 @@ struct StoreProfileView: View {
                     } label: {
                         menuAssetRow(
                             assetIcon: "illo_store",
-                            title: "Editar dados da loja",
-                            subtitle: "Nome, responsável e endereço de retirada"
-                        )
-                    }
-                    .buttonStyle(GiroScaleButtonStyle())
-
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                        menuAssetRow(
-                            assetIcon: "illo_camera",
-                            title: "Trocar foto da loja",
-                            subtitle: "Escolher logo ou foto da galeria"
+                            title: "Editar perfil",
+                            subtitle: "Foto, nome, responsável e endereço"
                         )
                     }
                     .buttonStyle(GiroScaleButtonStyle())
@@ -179,7 +170,7 @@ struct StoreProfileView: View {
             }
         }
         .sheet(isPresented: $showEditStore) {
-            StoreEditProfileSheet()
+            StoreEditProfileSheet(storeImage: $storeImage, photoStorageKey: photoStorageKey)
                 .environmentObject(auth)
                 .preferredColorScheme(.dark)
         }
@@ -255,22 +246,59 @@ private struct StoreEditProfileSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var auth: AuthFlowViewModel
 
+    @Binding var storeImage: UIImage?
+    let photoStorageKey: String
+
+    @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var storeName = ""
     @State private var ownerName = ""
     @State private var address = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 20) {
             HStack {
                 GiroBackButton { dismiss() }
                 Spacer()
             }
             .padding(.top, 12)
 
-            Text("Editar loja")
+            Text("Editar perfil")
                 .font(.giro(26, weight: .heavy))
                 .tracking(-0.5)
                 .foregroundStyle(GiroColors.textPrimary)
+
+            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                HStack(spacing: 14) {
+                    ZStack(alignment: .bottomTrailing) {
+                        if let storeImage {
+                            Image(uiImage: storeImage)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 68, height: 68)
+                                .clipShape(Circle())
+                        } else {
+                            Image("illo_store")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 68, height: 68)
+                                .background(GiroColors.surface)
+                                .clipShape(Circle())
+                        }
+
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(GiroColors.background)
+                            .frame(width: 24, height: 24)
+                            .background(GiroColors.accent)
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(GiroColors.background, lineWidth: 2))
+                    }
+
+                    Text("Alterar foto da loja")
+                        .font(.giro(15, weight: .semibold))
+                        .foregroundStyle(GiroColors.accent)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -316,6 +344,20 @@ private struct StoreEditProfileSheet: View {
             ownerName = auth.authenticatedAccount?.name ?? "Responsável"
             address = auth.authenticatedAccount?.storeAddress ?? ""
         }
+        .onChange(of: selectedPhotoItem) { _, newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self),
+                   let uiImage = UIImage(data: data) {
+                    if let compressed = uiImage.jpegData(compressionQuality: 0.78) {
+                        UserDefaults.standard.set(compressed, forKey: photoStorageKey)
+                    }
+                    await MainActor.run {
+                        storeImage = uiImage
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -325,6 +367,7 @@ private struct StoreChangePasswordSheet: View {
 
     @State private var currentPass = ""
     @State private var newPass = ""
+    @State private var confirmPass = ""
     @State private var errorText: String?
 
     var body: some View {
@@ -354,6 +397,13 @@ private struct StoreChangePasswordSheet: View {
                         .foregroundStyle(GiroColors.textSecondary)
                     GiroSingleSecureField(placeholder: "Mínimo 8 caracteres", text: $newPass) {}
                 }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Confirmar nova senha")
+                        .font(.giro(13, weight: .semibold))
+                        .foregroundStyle(GiroColors.textSecondary)
+                    GiroSingleSecureField(placeholder: "Repita a nova senha", text: $confirmPass) {}
+                }
             }
 
             if let errorText {
@@ -365,6 +415,10 @@ private struct StoreChangePasswordSheet: View {
             Spacer()
 
             GiroPrimaryButton(title: "Atualizar senha", systemImage: nil) {
+                guard newPass == confirmPass else {
+                    errorText = "A confirmação não confere com a nova senha."
+                    return
+                }
                 if let err = auth.updateCurrentPassword(current: currentPass, next: newPass) {
                     errorText = err
                 } else {
