@@ -1,5 +1,34 @@
 import Foundation
 import UIKit
+import CoreLocation
+
+struct GiroRideOfferDTO: Decodable, Identifiable, Equatable {
+    let deliveryId: String
+    let code: String?
+    let storeName: String
+    let clientName: String
+    let clientWhatsapp: String?
+    let pickupAddr: String
+    let dropoffAddr: String
+    let pickup: [Double]
+    let dropoff: [Double]
+    let km: Double
+    let value: Double
+    let payment: String
+    let status: String
+
+    var id: String { deliveryId }
+
+    var pickupCoordinate: CLLocationCoordinate2D? {
+        guard pickup.count >= 2 else { return nil }
+        return CLLocationCoordinate2D(latitude: pickup[1], longitude: pickup[0])
+    }
+
+    var dropoffCoordinate: CLLocationCoordinate2D? {
+        guard dropoff.count >= 2 else { return nil }
+        return CLLocationCoordinate2D(latitude: dropoff[1], longitude: dropoff[0])
+    }
+}
 
 struct GiroBackendUserDTO: Decodable {
     let id: Int
@@ -200,6 +229,121 @@ final class GiroBackendService {
                 let user: GiroBackendUserDTO
             }
             return try? JSONDecoder().decode(LoginResponse.self, from: data).user
+        } catch {
+            return nil
+        }
+    }
+
+    // MARK: - Driver Real-Time Dispatch
+
+    @discardableResult
+    func setDriverOnline(
+        driverId: String,
+        name: String,
+        bikeModel: String,
+        lat: Double,
+        lng: Double
+    ) async -> Bool {
+        let payload: [String: Any] = [
+            "driverId": driverId,
+            "name": name,
+            "bikeModel": bikeModel,
+            "lat": lat,
+            "lng": lng
+        ]
+        guard let (data, status) = await postJSON(path: "api/driver/online", payload: payload),
+              (200...299).contains(status) else {
+            return false
+        }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["ok"] as? Bool ?? true
+    }
+
+    func setDriverOffline(driverId: String) async {
+        _ = await postJSON(path: "api/driver/offline", payload: ["driverId": driverId])
+    }
+
+    func pollRideOffer(driverId: String, lat: Double?, lng: Double?) async -> GiroRideOfferDTO? {
+        guard let base = baseURL else { return nil }
+        var components = URLComponents(
+            url: base.appendingPathComponent("api/driver/poll-offer"),
+            resolvingAgainstBaseURL: false
+        )
+        var queryItems = [URLQueryItem(name: "driverId", value: driverId)]
+        if let lat, let lng {
+            queryItems.append(URLQueryItem(name: "lat", value: String(lat)))
+            queryItems.append(URLQueryItem(name: "lng", value: String(lng)))
+        }
+        components?.queryItems = queryItems
+        guard let url = components?.url else { return nil }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                return nil
+            }
+            struct PollResponse: Decodable {
+                let offer: GiroRideOfferDTO?
+            }
+            return try? JSONDecoder().decode(PollResponse.self, from: data).offer
+        } catch {
+            return nil
+        }
+    }
+
+    func acceptRideOffer(driverId: String, deliveryId: String) async -> Bool {
+        guard let (_, status) = await postJSON(
+            path: "api/driver/accept-delivery",
+            payload: ["driverId": driverId, "deliveryId": deliveryId]
+        ) else {
+            return false
+        }
+        return (200...299).contains(status)
+    }
+
+    func declineRideOffer(driverId: String, deliveryId: String) async {
+        _ = await postJSON(
+            path: "api/driver/decline-delivery",
+            payload: ["driverId": driverId, "deliveryId": deliveryId]
+        )
+    }
+
+    func updateDeliveryStage(deliveryId: String, status: String, code: String? = nil) async -> String? {
+        var payload: [String: Any] = [
+            "deliveryId": deliveryId,
+            "status": status
+        ]
+        if let code, !code.isEmpty {
+            payload["code"] = code
+        }
+        guard let (data, httpStatus) = await postJSON(path: "api/driver/delivery-status", payload: payload) else {
+            return "Não foi possível conectar ao servidor."
+        }
+        if (200...299).contains(httpStatus) {
+            return nil
+        }
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let error = json["error"] as? String {
+            return error
+        }
+        return "Erro ao atualizar corrida."
+    }
+
+    private func postJSON(path: String, payload: [String: Any]) async -> (Data, Int)? {
+        guard let base = baseURL else { return nil }
+        var request = URLRequest(url: base.appendingPathComponent(path))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 12
+
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return nil }
+            return (data, http.statusCode)
         } catch {
             return nil
         }

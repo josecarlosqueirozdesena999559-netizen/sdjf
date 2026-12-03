@@ -776,16 +776,272 @@ app.post('/api/ratings', async (req, res) => {
 });
 
 // ============================================================================
-// Real-Time Socket.IO + Redis Geospatial Dispatch (Zero Delay)
+// Real-Time Socket.IO + HTTP Polling + Redis Geospatial Dispatch (Zero Delay)
 // ============================================================================
 const REDIS_ONLINE_GEO_KEY = 'giro:drivers:online';
 const onlineDrivers = new Map();
 const activeDeliveries = new Map();
+const declinedByDriver = new Map(); // driverId -> Set(deliveryId)
+
+function pruneStaleHttpDrivers() {
+  const cutoff = Date.now() - 35000;
+  let removed = false;
+  for (const [id, d] of onlineDrivers.entries()) {
+    if (d.transport === 'http' && (d.lastSeen || 0) < cutoff) {
+      onlineDrivers.delete(id);
+      redis.zrem(REDIS_ONLINE_GEO_KEY, id).catch(() => {});
+      removed = true;
+    }
+  }
+  if (removed) broadcastOnlineCount();
+}
+
+setInterval(pruneStaleHttpDrivers, 15000);
 
 function broadcastOnlineCount() {
   const freeCount = Array.from(onlineDrivers.values()).filter((d) => !d.busy).length;
   io.emit('drivers:online_count', { count: freeCount });
 }
+
+function createAndBroadcastDelivery(payload = {}, storeSocketId = null) {
+  const code = String(payload.code || Math.floor(1000 + Math.random() * 9000))
+    .replace(/\D/g, '')
+    .slice(0, 4);
+  const deliveryId = `del-${Date.now()}-${Math.floor(Math.random() * 999)}`;
+  const pickup = payload.pickup || [-38.4586, -6.0462];
+  const dropoff = payload.dropoff || [-38.4556, -6.0432];
+
+  const delivery = {
+    deliveryId,
+    code,
+    storeName: String(payload.storeName || 'Loja Parceira'),
+    clientName: String(payload.clientName || 'Cliente'),
+    clientWhatsapp: String(payload.clientWhatsapp || '').replace(/\D/g, ''),
+    pickupAddr: String(payload.pickupAddr || 'Rua da Loja, Centro'),
+    dropoffAddr: String(payload.dropoffAddr || 'Endereço da cliente'),
+    pickup,
+    dropoff,
+    km: Number(payload.km || 1.2),
+    value: Number(payload.value || 6.5),
+    payment: String(payload.payment || 'Pix'),
+    status: 'searching',
+    storeSocketId,
+    driverSocketId: null,
+    driverId: null,
+    createdAt: Date.now()
+  };
+
+  activeDeliveries.set(deliveryId, delivery);
+
+  pool
+    .query(
+      `INSERT INTO deliveries (confirmation_code, store_name, client_name, client_whatsapp, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng, distance_km, fare_brl, payment_method, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'searching')`,
+      [
+        code,
+        delivery.storeName,
+        delivery.clientName,
+        delivery.clientWhatsapp,
+        delivery.pickupAddr,
+        pickup[1],
+        pickup[0],
+        delivery.dropoffAddr,
+        dropoff[1],
+        dropoff[0],
+        delivery.km,
+        delivery.value,
+        delivery.payment
+      ]
+    )
+    .catch(() => {});
+
+  return delivery;
+}
+
+app.post('/api/admin/test-ride', async (req, res) => {
+  try {
+    pruneStaleHttpDrivers();
+    const drivers = Array.from(onlineDrivers.values()).filter((d) => !d.busy);
+    const firstDriver = drivers[0];
+    const baseLat = firstDriver ? firstDriver.lat : -6.0462;
+    const baseLng = firstDriver ? firstDriver.lng : -38.4586;
+
+    const delivery = createAndBroadcastDelivery({
+      storeName: req.body?.storeName || 'Padaria Central (Corrida Teste)',
+      clientName: req.body?.clientName || 'Cliente Teste GIRO',
+      clientWhatsapp: '88999990000',
+      pickupAddr: req.body?.pickupAddr || 'Centro — Ponto de Retirada Teste',
+      dropoffAddr: req.body?.dropoffAddr || 'Rua Coronel Porto, 140',
+      pickup: [baseLng, baseLat],
+      dropoff: [baseLng + 0.0055, baseLat + 0.0042],
+      km: 1.2,
+      value: 6.5,
+      payment: 'Pix'
+    });
+
+    drivers.forEach((driver) => {
+      if (driver.socketId) {
+        io.to(driver.socketId).emit('delivery:offer', delivery);
+      }
+    });
+
+    res.json({
+      ok: true,
+      delivery,
+      notifiedDrivers: drivers.length,
+      drivers: drivers.map((d) => ({ id: d.driverId, name: d.name, transport: d.transport || 'socket' }))
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/driver/online', async (req, res) => {
+  const { driverId, name, bikeModel, bikePhoto, lat, lng, rating } = req.body || {};
+  const id = String(driverId || '').trim();
+  if (!id) return res.status(400).json({ error: 'driverId obrigatório.' });
+
+  const nLat = Number.isFinite(Number(lat)) ? Number(lat) : -6.0462;
+  const nLng = Number.isFinite(Number(lng)) ? Number(lng) : -38.4586;
+
+  onlineDrivers.set(id, {
+    socketId: onlineDrivers.get(id)?.socketId || null,
+    transport: 'http',
+    driverId: id,
+    name: String(name || 'Ciclista GIRO'),
+    bikeModel: String(bikeModel || 'Bicicleta urbana'),
+    bikePhoto: typeof bikePhoto === 'string' ? bikePhoto.slice(0, 650000) : '',
+    photo: '',
+    rating: rating || '4,9',
+    lat: nLat,
+    lng: nLng,
+    busy: onlineDrivers.get(id)?.busy || false,
+    lastSeen: Date.now()
+  });
+
+  try {
+    await redis.geoadd(REDIS_ONLINE_GEO_KEY, nLng, nLat, id);
+  } catch {}
+  broadcastOnlineCount();
+  res.json({ ok: true, driverId: id, onlineDrivers: onlineDrivers.size });
+});
+
+app.post('/api/driver/offline', async (req, res) => {
+  const id = String(req.body?.driverId || '').trim();
+  if (id) {
+    onlineDrivers.delete(id);
+    try {
+      await redis.zrem(REDIS_ONLINE_GEO_KEY, id);
+    } catch {}
+    broadcastOnlineCount();
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/driver/poll-offer', async (req, res) => {
+  const id = String(req.query.driverId || '').trim();
+  if (!id) return res.status(400).json({ error: 'driverId obrigatório.' });
+
+  const existing = onlineDrivers.get(id);
+  if (existing) {
+    existing.lastSeen = Date.now();
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      existing.lat = lat;
+      existing.lng = lng;
+      redis.geoadd(REDIS_ONLINE_GEO_KEY, lng, lat, id).catch(() => {});
+    }
+  }
+
+  const declined = declinedByDriver.get(id);
+  for (const del of activeDeliveries.values()) {
+    if (del.status === 'searching' && (!declined || !declined.has(del.deliveryId))) {
+      return res.json({ offer: del });
+    }
+  }
+  res.json({ offer: null });
+});
+
+app.post('/api/driver/accept-delivery', async (req, res) => {
+  const id = String(req.body?.driverId || '').trim();
+  const deliveryId = String(req.body?.deliveryId || '').trim();
+  const delivery = activeDeliveries.get(deliveryId);
+  const driver = onlineDrivers.get(id);
+
+  if (!delivery || !driver || delivery.status !== 'searching') {
+    return res.status(409).json({ error: 'Corrida não está mais disponível.' });
+  }
+
+  const lock = await redis.set(`giro:lock:${deliveryId}`, id, 'EX', 60, 'NX').catch(() => 'OK');
+  if (!lock) {
+    return res.status(409).json({ error: 'Corrida aceita por outro ciclista.' });
+  }
+
+  delivery.status = 'accepted';
+  delivery.driverId = id;
+  driver.busy = true;
+  broadcastOnlineCount();
+
+  if (delivery.storeSocketId) {
+    io.to(delivery.storeSocketId).emit('delivery:accepted', {
+      deliveryId,
+      code: delivery.code,
+      driver: {
+        id: driver.driverId,
+        name: driver.name,
+        bikeModel: driver.bikeModel,
+        bikePhoto: driver.bikePhoto || '',
+        photo: driver.photo,
+        rating: driver.rating,
+        lat: driver.lat,
+        lng: driver.lng
+      }
+    });
+  }
+  io.emit('delivery:offer_taken', { deliveryId });
+  res.json({ ok: true, delivery });
+});
+
+app.post('/api/driver/decline-delivery', (req, res) => {
+  const id = String(req.body?.driverId || '').trim();
+  const deliveryId = String(req.body?.deliveryId || '').trim();
+  if (id && deliveryId) {
+    if (!declinedByDriver.has(id)) declinedByDriver.set(id, new Set());
+    declinedByDriver.get(id).add(deliveryId);
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/driver/delivery-status', (req, res) => {
+  const { deliveryId, status, code } = req.body || {};
+  const delivery = activeDeliveries.get(deliveryId);
+  if (!delivery) return res.status(404).json({ error: 'Corrida não encontrada.' });
+
+  if (status === 'arrived') {
+    delivery.status = 'arrived';
+    if (delivery.storeSocketId) io.to(delivery.storeSocketId).emit('delivery:arrived_store', { deliveryId });
+    return res.json({ ok: true, delivery });
+  }
+  if (status === 'started') {
+    delivery.status = 'out_for_delivery';
+    if (delivery.storeSocketId) io.to(delivery.storeSocketId).emit('delivery:started', { deliveryId });
+    return res.json({ ok: true, delivery });
+  }
+  if (status === 'completed') {
+    if (String(code || '').replace(/\D/g, '') !== String(delivery.code)) {
+      return res.status(400).json({ error: 'Código de confirmação incorreto.' });
+    }
+    delivery.status = 'delivered';
+    const driver = onlineDrivers.get(delivery.driverId);
+    if (driver) driver.busy = false;
+    broadcastOnlineCount();
+    if (delivery.storeSocketId) io.to(delivery.storeSocketId).emit('delivery:completed', { deliveryId });
+    activeDeliveries.delete(deliveryId);
+    return res.json({ ok: true, completed: true });
+  }
+  return res.status(400).json({ error: 'Status inválido.' });
+});
 
 io.on('connection', (socket) => {
   socket.on('driver:online', async (payload = {}) => {
