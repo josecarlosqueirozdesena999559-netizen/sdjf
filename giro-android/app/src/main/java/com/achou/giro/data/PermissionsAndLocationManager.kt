@@ -21,10 +21,13 @@ import com.achou.giro.MainActivity
 import com.achou.giro.R
 import com.achou.giro.model.GeoPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 class PermissionsAndLocationManager(private val context: Context) {
@@ -144,12 +147,20 @@ class PermissionsAndLocationManager(private val context: Context) {
     }
 
     suspend fun fetchCurrentAddress(): String? = withContext(Dispatchers.IO) {
+        if (!isLocationGranted()) return@withContext null
         pullLastKnownLocation()
-        val point = _userCoordinate.value ?: return@withContext null
+        var point = _userCoordinate.value
+        if (point == null) {
+            val wasTracking = trackingActive
+            if (!wasTracking) startDriverTracking()
+            point = withTimeoutOrNull(15_000L) { _userCoordinate.filterNotNull().first() }
+            if (!wasTracking) stopDriverTracking()
+        }
+        val currentPoint = point ?: return@withContext null
         try {
             val geocoder = Geocoder(context, Locale("pt", "BR"))
             @Suppress("DEPRECATION")
-            val addresses: List<Address>? = geocoder.getFromLocation(point.lat, point.lng, 1)
+            val addresses: List<Address>? = geocoder.getFromLocation(currentPoint.lat, currentPoint.lng, 1)
             val place = addresses?.firstOrNull() ?: return@withContext null
             val parts = mutableListOf<String>()
             val street = place.thoroughfare

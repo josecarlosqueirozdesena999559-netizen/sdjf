@@ -298,7 +298,7 @@ fun DriverHomeScreen(vm: GiroAppViewModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(72.dp)
                 .background(GiroColors.TabBar),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -312,14 +312,14 @@ fun DriverHomeScreen(vm: GiroAppViewModel) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(60.dp)
+                        .height(72.dp)
                         .clickable { selectedTab = tab },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(icon, contentDescription = tab.title, tint = if (active) GiroColors.Accent else GiroColors.TextSecondary, modifier = Modifier.size(21.dp))
+                    Icon(icon, contentDescription = null, tint = if (active) GiroColors.Accent else GiroColors.TextSecondary, modifier = Modifier.size(22.dp))
                     Spacer(modifier = Modifier.height(3.dp))
-                    Text(tab.title, style = giroTextStyle(11f, FontWeight.SemiBold, if (active) GiroColors.Accent else GiroColors.TextSecondary))
+                    Text(tab.title, style = giroTextStyle(12f, FontWeight.SemiBold, if (active) GiroColors.Accent else GiroColors.TextSecondary))
                 }
             }
         }

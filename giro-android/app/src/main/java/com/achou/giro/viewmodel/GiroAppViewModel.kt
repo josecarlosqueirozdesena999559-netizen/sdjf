@@ -101,6 +101,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     var remainingMetersToStore by mutableIntStateOf(0)
     var didRateActiveRider by mutableStateOf(false)
     var storeError by mutableStateOf<String?>(null)
+    var isResolvingStoreLocation by mutableStateOf(false)
     private var storeLifecycleJob: Job? = null
 
     init {
@@ -172,7 +173,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
             AuthRoute.RegisterBikePhoto -> go(AuthRoute.RegisterBikeColor)
             AuthRoute.RegisterFacialPhoto -> go(AuthRoute.RegisterBikePhoto)
             AuthRoute.RegisterStoreAddress -> go(AuthRoute.RegisterDocument)
-            AuthRoute.RegisterContact -> go(if (selectedRole == AccountRole.STORE) AuthRoute.RegisterStoreAddress else AuthRoute.RegisterFacialPhoto)
+            AuthRoute.RegisterContact -> go(if (selectedRole == AccountRole.STORE) AuthRoute.RegisterDocument else AuthRoute.RegisterFacialPhoto)
             AuthRoute.RegisterPassword -> go(AuthRoute.RegisterContact)
             AuthRoute.AnalysisPending -> logout()
             is AuthRoute.PermissionLocation -> {
@@ -277,7 +278,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 errorMessage = err
                 return@launch
             }
-            go(if (selectedRole == AccountRole.STORE) AuthRoute.RegisterStoreAddress else AuthRoute.RegisterBikeType)
+            go(if (selectedRole == AccountRole.STORE) AuthRoute.RegisterContact else AuthRoute.RegisterBikeType)
         }
     }
 
@@ -397,6 +398,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
             if (selectedRole == AccountRole.CYCLIST) {
                 go(AuthRoute.AnalysisPending)
             } else {
+                if (permissions.isLocationGranted()) updateStoreAddressFromLocation()
                 go(resolvedPostAuthRoute(finalAccount, isNewAccount = true))
             }
         }
@@ -434,6 +436,35 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
         go(if (acc.role == AccountRole.STORE) AuthRoute.StoreHome else AuthRoute.DriverHome)
     }
 
+    fun onLocationPermissionResult(granted: Boolean, isNewAccount: Boolean) {
+        permissions.markLocationPermissionAsked()
+        val role = authenticatedAccount?.role ?: selectedRole
+        viewModelScope.launch {
+            if (granted && role == AccountRole.STORE) updateStoreAddressFromLocation()
+            if (role == AccountRole.STORE) enterAppHome()
+            else if (!permissions.hasAskedNotificationPermission) go(AuthRoute.PermissionNotifications(isNewAccount))
+            else enterAppHome()
+        }
+    }
+
+    private suspend fun updateStoreAddressFromLocation() {
+        val account = authenticatedAccount?.takeIf { it.role == AccountRole.STORE } ?: return
+        isResolvingStoreLocation = true
+        val address = permissions.fetchCurrentAddress()?.trim().orEmpty()
+        if (address.isBlank()) {
+            storeError = "Não foi possível localizar o endereço. Confira o GPS e tente novamente no mapa."
+            isResolvingStoreLocation = false
+            return
+        }
+        val dto = GiroBackendService.updateProfile(account.name, account.storeName, address, null)
+        if (dto == null) storeError = "Não foi possível salvar o endereço no servidor."
+        else {
+            val updated = account.copy(storeAddress = dto.storeAddress ?: address)
+            persistAccount(updated)
+            storeAddress = updated.storeAddress.orEmpty()
+        }
+        isResolvingStoreLocation = false
+    }
     fun logout() {
         setDriverOnlineState(false)
         prefs.edit().remove(activeSessionKey).apply()

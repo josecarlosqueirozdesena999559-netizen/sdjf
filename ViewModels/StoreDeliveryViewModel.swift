@@ -127,7 +127,18 @@ final class StoreDeliveryViewModel: ObservableObject {
                 riderAverageRating = Double((remote.driverRating ?? "").replacingOccurrences(of: ",", with: ".")) ?? 0
             }
             let recordID = record.id
-            if let idx = deliveries.firstIndex(where: { $0.id == recordID }) { deliveries[idx] = record }
+            var matchingIndex: Int?
+            for index in deliveries.indices {
+                if deliveries[index].id == recordID {
+                    matchingIndex = index
+                    break
+                }
+            }
+            if let matchingIndex {
+                deliveries[matchingIndex] = record
+            } else {
+                deliveries.insert(record, at: 0)
+            }
             switch remote.status {
             case "accepted": phase = .comingToStore
             case "arrived": phase = .arrivedAtStore

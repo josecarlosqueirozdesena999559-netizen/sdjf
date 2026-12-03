@@ -524,63 +524,6 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
             )
         }
 
-        AuthRoute.RegisterStoreAddress -> {
-            val scope = rememberCoroutineScope()
-            var isLocating by remember { mutableStateOf(false) }
-
-            LaunchedEffect(Unit) {
-                if (vm.storeAddress.isBlank()) {
-                    isLocating = true
-                    vm.permissions.fetchCurrentAddress()?.let { vm.storeAddress = it }
-                    isLocating = false
-                }
-            }
-
-            AuthStepScaffold(
-                progress = vm.registerProgress,
-                title = "Onde fica a loja?",
-                subtitle = if (isLocating) "Buscando sua localização atual..." else "Endereço de retirada para os ciclistas.",
-                errorMessage = vm.errorMessage,
-                primaryTitle = "Continuar",
-                onBack = { vm.goBack() },
-                onPrimary = { vm.submitStoreAddress() }
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GiroSingleTextField(
-                        value = vm.storeAddress,
-                        onValueChange = { vm.storeAddress = it; vm.errorMessage = null },
-                        placeholder = "Rua, número e bairro",
-                        capitalization = KeyboardCapitalization.Words,
-                        onSubmit = { vm.submitStoreAddress() }
-                    )
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable {
-                                scope.launch {
-                                    isLocating = true
-                                    vm.permissions.fetchCurrentAddress()?.let { vm.storeAddress = it }
-                                    isLocating = false
-                                }
-                            }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (isLocating) {
-                            CircularProgressIndicator(color = GiroColors.Accent, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = GiroColors.Accent, modifier = Modifier.size(16.dp))
-                        }
-                        Text(
-                            if (isLocating) "Localizando loja..." else "Usar minha localização atual",
-                            style = giroTextStyle(13.5f, FontWeight.SemiBold, GiroColors.Accent)
-                        )
-                    }
-                }
-            }
-        }
-
         AuthRoute.RegisterContact -> AuthStepScaffold(
             progress = vm.registerProgress,
             title = "Seu e-mail ou telefone",
@@ -800,13 +743,8 @@ private fun ChecklistRow(
 @Composable
 private fun LocationPermissionScreen(vm: GiroAppViewModel, isNewAccount: Boolean) {
     val isStore = (vm.authenticatedAccount?.role ?: vm.selectedRole) == AccountRole.STORE
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        vm.permissions.markLocationPermissionAsked()
-        if (vm.permissions.hasAskedNotificationPermission) {
-            vm.enterAppHome()
-        } else {
-            vm.go(AuthRoute.PermissionNotifications(isNewAccount))
-        }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        vm.onLocationPermissionResult(results.values.any { it }, isNewAccount)
     }
 
     Column(
@@ -843,11 +781,7 @@ private fun LocationPermissionScreen(vm: GiroAppViewModel, isNewAccount: Boolean
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
-                    .clickable {
-                        vm.permissions.markLocationPermissionAsked()
-                        if (vm.permissions.hasAskedNotificationPermission) vm.enterAppHome()
-                        else vm.go(AuthRoute.PermissionNotifications(isNewAccount))
-                    },
+                    .clickable { vm.onLocationPermissionResult(false, isNewAccount) },
                 contentAlignment = Alignment.Center
             ) {
                 Text("Agora não", style = giroTextStyle(15f, FontWeight.SemiBold, GiroColors.TextSecondary))
