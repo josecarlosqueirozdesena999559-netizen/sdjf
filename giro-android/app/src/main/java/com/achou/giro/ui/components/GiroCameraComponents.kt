@@ -21,12 +21,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -105,19 +107,22 @@ fun GiroLiveCameraCaptureStage(
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(340.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(GiroColors.Surface)
-                .border(1.dp, GiroColors.Hairline, RoundedCornerShape(22.dp)),
-            contentAlignment = Alignment.Center
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val camHeight = if (maxWidth < 360.dp) 250.dp else 310.dp
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 210.dp, max = 330.dp)
+                    .height(camHeight)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(GiroColors.Surface)
+                    .border(1.dp, GiroColors.Hairline, RoundedCornerShape(22.dp)),
+                contentAlignment = Alignment.Center
+            ) {
             when {
                 capturedBitmap != null -> {
                     Image(
@@ -239,6 +244,7 @@ fun GiroLiveCameraCaptureStage(
                     }
                 )
             }
+        }
         }
     }
 }

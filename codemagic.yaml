@@ -26,7 +26,7 @@ workflows:
         XCODE_PROJECT: "JuntoApp.xcodeproj"
         XCODE_SCHEME: "JuntoApp"
         APP_STORE_APPLE_ID: "6814146383"
-        GIRO_API_BASE_URL: "https://messaging-socks-thin-grammar.trycloudflare.com"
+        GIRO_API_BASE_URL: "https://critical-cope-conversation-locate.trycloudflare.com"
       xcode: latest
 
     scripts:

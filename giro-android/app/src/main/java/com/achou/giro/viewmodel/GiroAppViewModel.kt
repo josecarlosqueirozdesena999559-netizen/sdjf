@@ -44,10 +44,12 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     private val accountsKey = "giro_android_accounts_v1"
     private val activeSessionKey = "giro_active_session_contact_v1"
     private val storeDeliveriesKey = "giro_store_deliveries_v1"
+    private val mapboxTokenKey = "giro_cached_mapbox_token_v1"
 
     val permissions = PermissionsAndLocationManager(application)
     val voiceNavigator = GiroVoiceNavigator(application)
 
+    var mapboxToken by mutableStateOf(prefs.getString(mapboxTokenKey, "").orEmpty())
     var route by mutableStateOf<AuthRoute>(AuthRoute.Welcome)
     var errorMessage by mutableStateOf<String?>(null)
     var authenticatedAccount by mutableStateOf<LocalAccount?>(null)
@@ -69,6 +71,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     var registerContact by mutableStateOf("")
     var registerPassword by mutableStateOf("")
     var isSubmittingRegistration by mutableStateOf(false)
+    var isValidatingStep by mutableStateOf(false)
     var isCheckingStatus by mutableStateOf(false)
 
     // Driver home & real-time dispatch state
@@ -92,12 +95,27 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     var dropoffAddress by mutableStateOf("")
     var paymentMethod by mutableStateOf("Pix")
     var activeStoreDelivery by mutableStateOf<StoreDeliveryRecord?>(null)
+    var activeStoreDeliveryId by mutableStateOf<String?>(null)
+    var acceptedDriverBikeModel by mutableStateOf("Bicicleta urbana")
+    var acceptedDriverRating by mutableStateOf("4,9")
     var remainingMetersToStore by mutableIntStateOf(350)
     var didRateActiveRider by mutableStateOf(false)
+    var storeError by mutableStateOf<String?>(null)
     private var storeLifecycleJob: Job? = null
 
     init {
         restoreSavedSession()
+        viewModelScope.launch {
+            repeat(5) {
+                val token = GiroBackendService.fetchPublicMapboxToken()
+                if (!token.isNullOrBlank()) {
+                    mapboxToken = token
+                    prefs.edit().putString(mapboxTokenKey, token).apply()
+                    return@launch
+                }
+                delay(1500L)
+            }
+        }
     }
 
     private fun restoreSavedSession() {
@@ -258,7 +276,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
 
     fun submitName() {
         val clean = fullName.trim()
-        if (clean.length < 3) {
+        if (clean.length < 2) {
             errorMessage = "Digite seu nome completo."
             return
         }
@@ -267,28 +285,12 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun formatDocumentInput(raw: String) {
-        val digits = raw.filter { it.isDigit() }
         val maxLen = if (selectedRole == AccountRole.STORE) 14 else 11
-        val lim = digits.take(maxLen)
-        val sb = StringBuilder()
-        if (lim.length <= 11) {
-            lim.forEachIndexed { idx, ch ->
-                if (idx == 3 || idx == 6) sb.append('.')
-                if (idx == 9) sb.append('-')
-                sb.append(ch)
-            }
-        } else {
-            lim.forEachIndexed { idx, ch ->
-                if (idx == 2 || idx == 5) sb.append('.')
-                if (idx == 8) sb.append('/')
-                if (idx == 12) sb.append('-')
-                sb.append(ch)
-            }
-        }
-        document = sb.toString()
+        document = raw.filter { it.isDigit() }.take(maxLen)
     }
 
     fun submitDocument() {
+        if (isValidatingStep) return
         val digits = document.filter { it.isDigit() }
         if (selectedRole == AccountRole.CYCLIST && !isValidCpf(digits)) {
             errorMessage = "Digite um CPF válido para continuar."
@@ -298,8 +300,11 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
             errorMessage = "Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido."
             return
         }
+        isValidatingStep = true
+        errorMessage = null
         viewModelScope.launch {
-            val (ok, err) = GiroBackendService.validateField("cpf", digits, selectedRole.raw)
+            val (ok, err) = GiroBackendService.validateField("document", digits, selectedRole.raw)
+            isValidatingStep = false
             if (!ok) {
                 errorMessage = err
                 return@launch
@@ -345,6 +350,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun submitRegisterContact() {
+        if (isValidatingStep) return
         val clean = registerContact.trim()
         val emailOk = clean.contains("@") && clean.contains(".")
         val digits = clean.filter { it.isDigit() }
@@ -353,12 +359,11 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         registerContact = clean
+        isValidatingStep = true
+        errorMessage = null
         viewModelScope.launch {
-            val (ok, err) = GiroBackendService.validateField(
-                if (clean.contains("@")) "email" else "contact",
-                clean,
-                selectedRole.raw
-            )
+            val (ok, err) = GiroBackendService.validateField("contact", clean, selectedRole.raw)
+            isValidatingStep = false
             if (!ok) {
                 errorMessage = err
                 return@launch
@@ -413,7 +418,8 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 RegisterResult.Offline -> {
-                    finalAccount = finalAccount.copy(bikePhotoBase64 = null, facialPhotoBase64 = null)
+                    errorMessage = "Sem conexão com o servidor. Confira se o Docker está ativo e tente novamente."
+                    return@launch
                 }
             }
             persistAccount(finalAccount)
@@ -647,69 +653,155 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
         if (cleanClient.isEmpty() || cleanAddr.isEmpty()) return
 
         storeLifecycleJob?.cancel()
-        val code = (1000..9999).random().toString()
+        storeError = null
+        val acc = authenticatedAccount
+        val storeLabel = acc?.storeName ?: "Loja GIRO"
+        val pickupAddr = acc?.storeAddress ?: "Endereço da loja"
         val phone = clientWhatsapp.filter { it.isDigit() }
-        val timeText = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date())
+        val point = permissions.userCoordinate.value
+        val lat = point?.lat ?: -6.0462
+        val lng = point?.lng ?: -38.4586
 
-        val record = StoreDeliveryRecord(
-            id = UUID.randomUUID().toString(),
-            code = code,
-            clientName = cleanClient,
-            clientWhatsapp = phone,
-            address = cleanAddr,
-            payment = paymentMethod,
-            value = 6.00,
-            distanceKm = 1.3,
-            riderName = "Mateus Silva",
-            dateText = "Hoje · $timeText",
-            status = StoreDeliveryStatus.EM_ROTA
-        )
-        activeStoreDelivery = record
+        storePhase = StoreDeliveryPhase.SEARCHING
         didRateActiveRider = false
         remainingMetersToStore = 350
-        storePhase = StoreDeliveryPhase.SEARCHING
         voiceNavigator.speak("Procurando ciclista próximo da loja.")
 
         storeLifecycleJob = viewModelScope.launch {
-            delay(2600L)
-            storeDeliveries = listOf(record) + storeDeliveries
-            saveStoreDeliveries()
-            storePhase = StoreDeliveryPhase.COMING_TO_STORE
-            voiceNavigator.speak("Ciclista encontrado! ${record.riderName} está indo até sua loja.")
+            val created = GiroBackendService.createStoreDelivery(
+                storeName = storeLabel,
+                pickupAddr = pickupAddr,
+                clientName = cleanClient,
+                clientWhatsapp = phone,
+                dropoffAddr = cleanAddr,
+                payment = paymentMethod,
+                lat = lat,
+                lng = lng
+            )
+            if (created == null) {
+                storeError = "Não foi possível enviar o pedido ao servidor."
+                storePhase = StoreDeliveryPhase.COMPOSING
+                return@launch
+            }
+
+            activeStoreDeliveryId = created.deliveryId
+            val timeText = SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date())
+            val draftRecord = StoreDeliveryRecord(
+                id = created.deliveryId,
+                code = created.code,
+                clientName = cleanClient,
+                clientWhatsapp = phone,
+                address = cleanAddr,
+                payment = paymentMethod,
+                value = 6.00,
+                distanceKm = 1.3,
+                riderName = "Ciclista GIRO",
+                dateText = "Hoje · $timeText",
+                status = StoreDeliveryStatus.EM_ROTA
+            )
+            activeStoreDelivery = draftRecord
+
+            while (isActive && storePhase != StoreDeliveryPhase.IDLE && storePhase != StoreDeliveryPhase.DELIVERED) {
+                delay(2000L)
+                val remote = GiroBackendService.pollStoreDelivery(created.deliveryId) ?: continue
+                val riderName = remote.driverName ?: activeStoreDelivery?.riderName ?: "Ciclista GIRO"
+                remote.driverBikeModel?.let { acceptedDriverBikeModel = it }
+                remote.driverRating?.let { acceptedDriverRating = it }
+
+                when (remote.status) {
+                    "accepted" -> {
+                        if (storePhase == StoreDeliveryPhase.SEARCHING) {
+                            val acceptedRecord = (activeStoreDelivery ?: draftRecord).copy(riderName = riderName)
+                            activeStoreDelivery = acceptedRecord
+                            if (storeDeliveries.none { it.id == acceptedRecord.id }) {
+                                storeDeliveries = listOf(acceptedRecord) + storeDeliveries
+                                saveStoreDeliveries()
+                            }
+                            storePhase = StoreDeliveryPhase.COMING_TO_STORE
+                            voiceNavigator.speak("Ciclista encontrado! $riderName está indo até sua loja.")
+                        }
+                    }
+                    "arrived" -> {
+                        if (storePhase != StoreDeliveryPhase.ARRIVED_AT_STORE) {
+                            storePhase = StoreDeliveryPhase.ARRIVED_AT_STORE
+                            voiceNavigator.speak("Seu ciclista acabou de chegar na porta da loja.")
+                        }
+                    }
+                    "out_for_delivery" -> {
+                        if (storePhase != StoreDeliveryPhase.OUT_FOR_DELIVERY) {
+                            storePhase = StoreDeliveryPhase.OUT_FOR_DELIVERY
+                            voiceNavigator.speak("Ciclista saiu para entrega.")
+                        }
+                    }
+                    "delivered" -> {
+                        completeStoreDeliveryLocally()
+                        break
+                    }
+                    "cancelled" -> {
+                        activeStoreDelivery = null
+                        activeStoreDeliveryId = null
+                        storePhase = StoreDeliveryPhase.IDLE
+                        break
+                    }
+                }
+            }
         }
     }
 
     fun cancelStoreSearch() {
         storeLifecycleJob?.cancel()
+        val id = activeStoreDeliveryId
         activeStoreDelivery = null
+        activeStoreDeliveryId = null
         storePhase = StoreDeliveryPhase.IDLE
+        if (id != null) {
+            viewModelScope.launch { GiroBackendService.cancelStoreDelivery(id) }
+        }
     }
 
     fun confirmRiderArrivedAtStore() {
         storePhase = StoreDeliveryPhase.ARRIVED_AT_STORE
         voiceNavigator.speak("Seu ciclista acabou de chegar na porta da loja.")
+        val id = activeStoreDeliveryId ?: return
+        viewModelScope.launch { GiroBackendService.updateDeliveryStage(id, "arrived") }
     }
 
     fun startStoreDeliveryToCustomer() {
         storePhase = StoreDeliveryPhase.OUT_FOR_DELIVERY
         voiceNavigator.speak("Ciclista saiu para entrega.")
+        val id = activeStoreDeliveryId ?: return
+        viewModelScope.launch { GiroBackendService.updateDeliveryStage(id, "started") }
     }
 
     fun completeStoreDelivery() {
-        val active = activeStoreDelivery ?: return
-        storeDeliveries = storeDeliveries.map {
-            if (it.id == active.id) it.copy(status = StoreDeliveryStatus.ENTREGUE) else it
+        val id = activeStoreDeliveryId
+        val code = activeStoreDelivery?.code
+        if (id != null && code != null) {
+            viewModelScope.launch { GiroBackendService.updateDeliveryStage(id, "completed", code) }
         }
-        saveStoreDeliveries()
-        storePhase = StoreDeliveryPhase.DELIVERED
-        voiceNavigator.speak("Entrega concluída!")
+        completeStoreDeliveryLocally()
+    }
+
+    private fun completeStoreDeliveryLocally() {
+        val active = activeStoreDelivery ?: return
+        if (storePhase != StoreDeliveryPhase.DELIVERED) {
+            storeDeliveries = storeDeliveries.map {
+                if (it.id == active.id) it.copy(status = StoreDeliveryStatus.ENTREGUE) else it
+            }
+            saveStoreDeliveries()
+            storePhase = StoreDeliveryPhase.DELIVERED
+            voiceNavigator.speak("Entrega concluída!")
+        }
     }
 
     fun resetStoreToIdle() {
+        storeLifecycleJob?.cancel()
         activeStoreDelivery = null
+        activeStoreDeliveryId = null
         clientName = ""
         clientWhatsapp = ""
         dropoffAddress = ""
+        storeError = null
         storePhase = StoreDeliveryPhase.IDLE
     }
 

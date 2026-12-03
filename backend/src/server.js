@@ -858,6 +858,87 @@ function createAndBroadcastDelivery(payload = {}, storeSocketId = null) {
   return delivery;
 }
 
+app.post('/api/store/deliveries', (req, res) => {
+  try {
+    const body = req.body || {};
+    const clientName = String(body.clientName || '').trim();
+    const dropoffAddr = String(body.dropoffAddr || '').trim();
+    if (!clientName || !dropoffAddr) {
+      return res.status(400).json({ error: 'Nome da cliente e endereço são obrigatórios.' });
+    }
+
+    const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : -6.0462;
+    const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : -38.4586;
+
+    const delivery = createAndBroadcastDelivery({
+      storeName: String(body.storeName || 'Loja GIRO').trim(),
+      clientName,
+      clientWhatsapp: body.clientWhatsapp || '',
+      pickupAddr: String(body.pickupAddr || 'Endereço da loja').trim(),
+      dropoffAddr,
+      pickup: [lng, lat],
+      dropoff: body.dropoff || [lng + 0.0055, lat + 0.0042],
+      km: Number(body.km || 1.3),
+      value: Number(body.value || 6.0),
+      payment: body.payment || 'Pix'
+    });
+
+    pruneStaleHttpDrivers();
+    let notified = 0;
+    onlineDrivers.forEach((driver) => {
+      if (!driver.busy) {
+        notified++;
+        if (driver.socketId) {
+          io.to(driver.socketId).emit('delivery:offer', delivery);
+        }
+      }
+    });
+
+    return res.json({ ok: true, delivery, notifiedDrivers: notified });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/store/deliveries/:deliveryId', (req, res) => {
+  const delivery = activeDeliveries.get(String(req.params.deliveryId || '').trim());
+  if (!delivery) return res.status(404).json({ error: 'Entrega não encontrada.' });
+  const liveDriver = delivery.driverId ? onlineDrivers.get(delivery.driverId) : null;
+  const driverPayload = liveDriver
+    ? {
+        id: liveDriver.driverId,
+        name: liveDriver.name,
+        bikeModel: liveDriver.bikeModel,
+        rating: liveDriver.rating || '4,9',
+        lat: liveDriver.lat,
+        lng: liveDriver.lng
+      }
+    : delivery.driver || null;
+
+  return res.json({
+    ok: true,
+    delivery: {
+      ...delivery,
+      driver: driverPayload
+    }
+  });
+});
+
+app.post('/api/store/deliveries/:deliveryId/cancel', (req, res) => {
+  const id = String(req.params.deliveryId || '').trim();
+  const delivery = activeDeliveries.get(id);
+  if (!delivery) return res.json({ ok: true });
+  if (delivery.driverId) {
+    const driver = onlineDrivers.get(delivery.driverId);
+    if (driver) driver.busy = false;
+    broadcastOnlineCount();
+  }
+  delivery.status = 'cancelled';
+  io.emit('delivery:offer_taken', { deliveryId: id });
+  setTimeout(() => activeDeliveries.delete(id), 15000);
+  return res.json({ ok: true });
+});
+
 app.post('/api/driver/online', async (req, res) => {
   const { driverId, name, bikeModel, bikePhoto, lat, lng, rating } = req.body || {};
   const id = String(driverId || '').trim();
@@ -940,8 +1021,20 @@ app.post('/api/driver/accept-delivery', async (req, res) => {
     return res.status(409).json({ error: 'Corrida aceita por outro ciclista.' });
   }
 
+  const driverInfo = {
+    id: driver.driverId,
+    name: driver.name,
+    bikeModel: driver.bikeModel,
+    bikePhoto: driver.bikePhoto || '',
+    photo: driver.photo,
+    rating: driver.rating || '4,9',
+    lat: driver.lat,
+    lng: driver.lng
+  };
+
   delivery.status = 'accepted';
   delivery.driverId = id;
+  delivery.driver = driverInfo;
   driver.busy = true;
   broadcastOnlineCount();
 
@@ -949,16 +1042,7 @@ app.post('/api/driver/accept-delivery', async (req, res) => {
     io.to(delivery.storeSocketId).emit('delivery:accepted', {
       deliveryId,
       code: delivery.code,
-      driver: {
-        id: driver.driverId,
-        name: driver.name,
-        bikeModel: driver.bikeModel,
-        bikePhoto: driver.bikePhoto || '',
-        photo: driver.photo,
-        rating: driver.rating,
-        lat: driver.lat,
-        lng: driver.lng
-      }
+      driver: driverInfo
     });
   }
   io.emit('delivery:offer_taken', { deliveryId });
@@ -999,7 +1083,7 @@ app.post('/api/driver/delivery-status', (req, res) => {
     if (driver) driver.busy = false;
     broadcastOnlineCount();
     if (delivery.storeSocketId) io.to(delivery.storeSocketId).emit('delivery:completed', { deliveryId });
-    activeDeliveries.delete(deliveryId);
+    setTimeout(() => activeDeliveries.delete(deliveryId), 120000);
     return res.json({ ok: true, completed: true });
   }
   return res.status(400).json({ error: 'Status inválido.' });

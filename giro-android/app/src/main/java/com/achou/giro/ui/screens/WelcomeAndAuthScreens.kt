@@ -10,15 +10,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +67,7 @@ import com.achou.giro.model.BikeType
 import com.achou.giro.model.VerificationStatus
 import com.achou.giro.ui.components.GiroLiveCameraCaptureStage
 import com.achou.giro.ui.components.GiroMapboxWebView
+import com.achou.giro.ui.theme.CpfCnpjVisualTransformation
 import com.achou.giro.ui.theme.GiroBackButton
 import com.achou.giro.ui.theme.GiroColors
 import com.achou.giro.ui.theme.GiroPrimaryButton
@@ -83,6 +88,7 @@ fun WelcomeScreen(vm: GiroAppViewModel) {
     ) {
         GiroMapboxWebView(
             coordinate = null,
+            mapboxToken = vm.mapboxToken,
             interactive = false,
             showOriginMarker = false,
             animateInitialZoom = false,
@@ -94,50 +100,59 @@ fun WelcomeScreen(vm: GiroAppViewModel) {
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to GiroColors.Background.copy(alpha = 0.18f),
-                        0.46f to GiroColors.Background.copy(alpha = 0.62f),
-                        0.66f to GiroColors.Background,
+                        0.0f to GiroColors.Background.copy(alpha = 0.08f),
+                        0.48f to GiroColors.Background.copy(alpha = 0.45f),
+                        0.68f to GiroColors.Background,
                         1.0f to GiroColors.Background
                     )
                 )
         )
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.TopCenter
         ) {
-            Image(
-                painter = painterResource(R.drawable.giro_logo),
-                contentDescription = "GIRO",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .padding(top = 14.dp)
-                    .height(26.dp)
-            )
-
+            val hPad = if (maxWidth < 360.dp) 18.dp else 24.dp
+            val titleSize = if (maxWidth < 360.dp) 29f else 34f
             Column(
-                modifier = Modifier.padding(bottom = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier
+                    .widthIn(max = 540.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = hPad),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Entregas locais\nde bicicleta.",
-                    style = giroTextStyle(34f, FontWeight.ExtraBold, GiroColors.TextPrimary, (-0.8).sp)
-                        .copy(lineHeight = 39.sp)
+                Image(
+                    painter = painterResource(R.drawable.giro_logo),
+                    contentDescription = "GIRO",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .padding(top = 14.dp)
+                        .height(26.dp)
                 )
-                Text(
-                    text = "Lojas solicitam entregas rápidas e ciclistas recebem 100% do valor, sem taxas.",
-                    style = giroTextStyle(15f, FontWeight.Normal, GiroColors.TextSecondary).copy(lineHeight = 21.sp),
-                    modifier = Modifier.padding(bottom = 12.dp)
-                )
-                GiroPrimaryButton(title = "Entrar") {
-                    vm.startLogin()
-                }
-                GiroSecondaryButton(title = "Criar conta") {
-                    vm.startRegister()
+
+                Column(
+                    modifier = Modifier.padding(bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Entregas locais\nde bicicleta.",
+                        style = giroTextStyle(titleSize, FontWeight.ExtraBold, GiroColors.TextPrimary, (-0.8).sp)
+                            .copy(lineHeight = (titleSize + 5f).sp)
+                    )
+                    Text(
+                        text = "Lojas solicitam entregas rápidas e ciclistas recebem 100% do valor, sem taxas.",
+                        style = giroTextStyle(15f, FontWeight.Normal, GiroColors.TextSecondary).copy(lineHeight = 21.sp),
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                    GiroPrimaryButton(title = "Entrar") {
+                        vm.startLogin()
+                    }
+                    GiroSecondaryButton(title = "Criar conta") {
+                        vm.startRegister()
+                    }
                 }
             }
         }
@@ -157,55 +172,94 @@ fun AuthStepScaffold(
     onPrimary: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(GiroColors.Background)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp)
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 8.dp)) {
-            GiroBackButton(onClick = onBack)
-            if (progress != null) {
-                GiroStepProgressBar(progress = progress)
-            }
-        }
+        val hPad = if (maxWidth < 360.dp) 18.dp else 24.dp
+        val titleSize = if (maxWidth < 360.dp) 25f else 28f
 
         Column(
-            modifier = Modifier.padding(top = 24.dp, bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxSize()
+                .padding(horizontal = hPad)
         ) {
-            Text(
-                text = title,
-                style = giroTextStyle(26f, FontWeight.ExtraBold, GiroColors.TextPrimary, (-0.6).sp)
-            )
-            Text(
-                text = subtitle,
-                style = giroTextStyle(14.5f, FontWeight.Normal, GiroColors.TextSecondary).copy(lineHeight = 20.sp)
-            )
-        }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.padding(top = 8.dp, bottom = 22.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    GiroBackButton(onClick = onBack)
+                    if (progress != null) {
+                        GiroStepProgressBar(progress = progress, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
 
-        Box(modifier = Modifier.weight(1f)) {
-            content()
-        }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Column(
+                    modifier = Modifier.padding(bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = giroTextStyle(titleSize, FontWeight.ExtraBold, GiroColors.TextPrimary, (-0.6).sp)
+                    )
+                    Text(
+                        text = subtitle,
+                        style = giroTextStyle(15f, FontWeight.Normal, GiroColors.TextSecondary).copy(lineHeight = 20.sp)
+                    )
+                }
 
-        if (!errorMessage.isNullOrBlank()) {
-            Text(
-                text = errorMessage,
-                style = giroTextStyle(13.5f, FontWeight.SemiBold, GiroColors.Danger),
-                modifier = Modifier.padding(bottom = 10.dp)
-            )
-        }
+                content()
 
-        if (primaryTitle != null && onPrimary != null) {
-            Box(modifier = Modifier.padding(bottom = 14.dp)) {
-                GiroPrimaryButton(
-                    title = primaryTitle,
-                    trailingIcon = primaryIcon,
-                    enabled = primaryEnabled,
-                    onClick = onPrimary
-                )
+                if (!errorMessage.isNullOrBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Error,
+                            contentDescription = null,
+                            tint = GiroColors.Danger,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = errorMessage,
+                            style = giroTextStyle(13f, FontWeight.SemiBold, GiroColors.Danger)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            if (primaryTitle != null && onPrimary != null) {
+                Box(modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)) {
+                    GiroPrimaryButton(
+                        title = primaryTitle,
+                        trailingIcon = primaryIcon,
+                        enabled = primaryEnabled,
+                        onClick = onPrimary
+                    )
+                }
             }
         }
     }
@@ -225,7 +279,7 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
         ) {
             GiroSingleTextField(
                 value = vm.loginContact,
-                onValueChange = { vm.loginContact = it },
+                onValueChange = { vm.loginContact = it; vm.errorMessage = null },
                 placeholder = "E-mail ou telefone",
                 keyboardType = KeyboardType.Email,
                 onSubmit = { vm.submitLoginContact() }
@@ -243,7 +297,7 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
         ) {
             GiroSingleTextField(
                 value = vm.loginPassword,
-                onValueChange = { vm.loginPassword = it },
+                onValueChange = { vm.loginPassword = it; vm.errorMessage = null },
                 placeholder = "Sua senha",
                 keyboardType = KeyboardType.Password,
                 isPassword = true,
@@ -303,7 +357,7 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
         ) {
             GiroSingleTextField(
                 value = vm.storeName,
-                onValueChange = { vm.storeName = it },
+                onValueChange = { vm.storeName = it; vm.errorMessage = null },
                 placeholder = "Ex.: Padaria Central",
                 capitalization = KeyboardCapitalization.Words,
                 onSubmit = { vm.submitStoreName() }
@@ -312,8 +366,8 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
 
         AuthRoute.RegisterName -> AuthStepScaffold(
             progress = vm.registerProgress,
-            title = if (vm.selectedRole == AccountRole.STORE) "Quem é o responsável?" else "Qual é o seu nome?",
-            subtitle = "Informe seu nome completo.",
+            title = if (vm.selectedRole == AccountRole.STORE) "Nome do responsável" else "Qual é o seu nome?",
+            subtitle = if (vm.selectedRole == AccountRole.STORE) "Informe o nome completo do dono ou gerente da loja." else "Informe seu nome completo.",
             errorMessage = vm.errorMessage,
             primaryTitle = "Continuar",
             onBack = { vm.goBack() },
@@ -321,8 +375,8 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
         ) {
             GiroSingleTextField(
                 value = vm.fullName,
-                onValueChange = { vm.fullName = it },
-                placeholder = "Nome completo",
+                onValueChange = { vm.fullName = it; vm.errorMessage = null },
+                placeholder = if (vm.selectedRole == AccountRole.STORE) "Nome completo do responsável" else "Nome completo",
                 capitalization = KeyboardCapitalization.Words,
                 onSubmit = { vm.submitName() }
             )
@@ -333,15 +387,17 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
             title = if (vm.selectedRole == AccountRole.STORE) "CPF ou CNPJ" else "Qual é o seu CPF?",
             subtitle = "Usado apenas para validação segura do cadastro.",
             errorMessage = vm.errorMessage,
-            primaryTitle = "Continuar",
+            primaryTitle = if (vm.isValidatingStep) "Validando..." else "Continuar",
+            primaryEnabled = !vm.isValidatingStep,
             onBack = { vm.goBack() },
             onPrimary = { vm.submitDocument() }
         ) {
             GiroSingleTextField(
                 value = vm.document,
-                onValueChange = { vm.formatDocumentInput(it) },
+                onValueChange = { vm.formatDocumentInput(it); vm.errorMessage = null },
                 placeholder = "000.000.000-00",
                 keyboardType = KeyboardType.Number,
+                visualTransformation = CpfCnpjVisualTransformation(),
                 onSubmit = { vm.submitDocument() }
             )
         }
@@ -492,7 +548,7 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     GiroSingleTextField(
                         value = vm.storeAddress,
-                        onValueChange = { vm.storeAddress = it },
+                        onValueChange = { vm.storeAddress = it; vm.errorMessage = null },
                         placeholder = "Rua, número e bairro",
                         capitalization = KeyboardCapitalization.Words,
                         onSubmit = { vm.submitStoreAddress() }
@@ -530,13 +586,14 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
             title = "Seu e-mail ou telefone",
             subtitle = "Você vai usar este contato para entrar no app.",
             errorMessage = vm.errorMessage,
-            primaryTitle = "Continuar",
+            primaryTitle = if (vm.isValidatingStep) "Validando..." else "Continuar",
+            primaryEnabled = !vm.isValidatingStep,
             onBack = { vm.goBack() },
             onPrimary = { vm.submitRegisterContact() }
         ) {
             GiroSingleTextField(
                 value = vm.registerContact,
-                onValueChange = { vm.registerContact = it },
+                onValueChange = { vm.registerContact = it; vm.errorMessage = null },
                 placeholder = "E-mail ou WhatsApp",
                 keyboardType = KeyboardType.Email,
                 onSubmit = { vm.submitRegisterContact() }
@@ -557,7 +614,7 @@ fun AuthScreensRouter(vm: GiroAppViewModel) {
         ) {
             GiroSingleTextField(
                 value = vm.registerPassword,
-                onValueChange = { vm.registerPassword = it },
+                onValueChange = { vm.registerPassword = it; vm.errorMessage = null },
                 placeholder = "Mínimo 8 caracteres",
                 keyboardType = KeyboardType.Password,
                 isPassword = true,

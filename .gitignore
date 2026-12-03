@@ -6,3 +6,4 @@ xcuserdata/
 
 backend/.env
 .env
+/artifacts/android/*.apk

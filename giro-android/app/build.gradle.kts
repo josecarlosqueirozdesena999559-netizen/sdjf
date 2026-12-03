@@ -14,6 +14,13 @@ android {
         targetSdk = 35
         versionCode = 248
         versionName = "1.0.62"
+
+        // Android emulator access to a Docker-published host port.
+        // Physical devices can override with -PGIRO_API_BASE_URL=http://<host-lan-ip>:3081.
+        val apiBaseUrl = providers.gradleProperty("GIRO_API_BASE_URL")
+            .orElse(providers.environmentVariable("GIRO_API_BASE_URL"))
+            .getOrElse("http://10.0.2.2:3081")
+        buildConfigField("String", "GIRO_API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
     buildTypes {

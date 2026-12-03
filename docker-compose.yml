@@ -1,13 +1,12 @@
 services:
   giro-db:
     image: postgis/postgis:16-3.5-alpine
-    container_name: giro-db
     environment:
       POSTGRES_DB: giro
       POSTGRES_USER: giro_user
       POSTGRES_PASSWORD: giro_secure_pg_2026
     ports:
-      - "5433:5432"
+      - "5434:5432"
     volumes:
       - giro_pgdata:/var/lib/postgresql/data
       - ./backend/db/init:/docker-entrypoint-initdb.d:ro
@@ -20,10 +19,9 @@ services:
 
   giro-redis:
     image: redis:7-alpine
-    container_name: giro-redis
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6380:6379"
+      - "6381:6379"
     volumes:
       - giro_redisdata:/data
     healthcheck:
@@ -37,11 +35,16 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: giro-api
     env_file:
       - ./backend/.env
     ports:
-      - "3080:3080"
+      - "3081:3080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     depends_on:
       giro-db:
         condition: service_healthy

@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,6 +100,7 @@ fun StoreHomeScreen(vm: GiroAppViewModel) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         GiroMapboxWebView(
                             coordinate = userCoord,
+                            mapboxToken = vm.mapboxToken,
                             destinationQuery = destQuery,
                             interactive = true,
                             isSearching = vm.storePhase == StoreDeliveryPhase.SEARCHING,
@@ -146,12 +150,16 @@ fun StoreHomeScreen(vm: GiroAppViewModel) {
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
+                                .widthIn(max = 540.dp)
                                 .fillMaxWidth()
+                                .imePadding()
                                 .padding(horizontal = 12.dp, vertical = 14.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(GiroColors.Sheet)
                                 .border(1.dp, GiroColors.BorderStrong, RoundedCornerShape(22.dp))
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                                .heightIn(max = 460.dp)
+                                .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(
@@ -191,6 +199,9 @@ fun StoreHomeScreen(vm: GiroAppViewModel) {
                                                 modifier = Modifier.clickable { vm.paymentMethod = method }.padding(vertical = 4.dp)
                                             )
                                         }
+                                    }
+                                    vm.storeError?.let {
+                                        Text(it, style = giroTextStyle(12.5f, FontWeight.SemiBold, GiroColors.Danger))
                                     }
                                     GiroPrimaryButton(
                                         title = "Chamar ciclista",
@@ -240,7 +251,7 @@ fun StoreHomeScreen(vm: GiroAppViewModel) {
                                                 Text(del.riderName, style = giroTextStyle(15.5f, FontWeight.Bold, GiroColors.TextPrimary))
                                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Icon(Icons.Rounded.Star, contentDescription = null, tint = GiroColors.StarYellow, modifier = Modifier.size(13.dp))
-                                                    Text("4,9 (5) · Bicicleta urbana", style = giroTextStyle(12.5f, FontWeight.Medium, GiroColors.TextSecondary))
+                                                    Text("${vm.acceptedDriverRating} · ${vm.acceptedDriverBikeModel}", style = giroTextStyle(12.5f, FontWeight.Medium, GiroColors.TextSecondary), maxLines = 1)
                                                 }
                                             }
                                             Image(painter = painterResource(R.drawable.illo_bike), contentDescription = null, modifier = Modifier.size(44.dp))

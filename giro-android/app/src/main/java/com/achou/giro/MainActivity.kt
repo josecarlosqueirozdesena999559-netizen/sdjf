@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,7 +76,9 @@ class MainActivity : ComponentActivity() {
                         AuthRoute.Welcome -> WelcomeScreen(vm)
                         AuthRoute.DriverHome -> DriverHomeScreen(vm)
                         AuthRoute.StoreHome -> StoreHomeScreen(vm)
-                        else -> AuthScreensRouter(vm)
+                        else -> key(vm.route) {
+                            AuthScreensRouter(vm)
+                        }
                     }
 
                     AnimatedVisibility(

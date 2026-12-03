@@ -12,11 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +94,7 @@ fun DriverHomeScreen(vm: GiroAppViewModel) {
                     }
                     GiroMapboxWebView(
                         coordinate = userCoord,
+                        mapboxToken = vm.mapboxToken,
                         destinationCoordinate = destPoint,
                         interactive = true,
                         followDriver = vm.isDriverOnline || vm.activeRide != null,
@@ -190,7 +193,14 @@ fun DriverHomeScreen(vm: GiroAppViewModel) {
                         }
                     }
 
-                    Box(modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 14.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = 540.dp)
+                            .fillMaxWidth()
+                            .imePadding()
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
+                    ) {
                         val offer = vm.incomingOffer
                         val ride = vm.activeRide
                         when {
@@ -269,7 +279,14 @@ fun DriverHomeScreen(vm: GiroAppViewModel) {
 
                     val offer = vm.incomingOffer
                     if (offer != null && vm.activeRide == null) {
-                        Box(modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 14.dp)) {
+                        Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .widthIn(max = 540.dp)
+                            .fillMaxWidth()
+                            .imePadding()
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
+                    ) {
                             DriverIncomingOfferCard(vm, offer)
                         }
                     }

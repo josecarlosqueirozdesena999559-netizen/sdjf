@@ -1,5 +1,6 @@
 package com.achou.giro.data
 
+import com.achou.giro.BuildConfig
 import com.achou.giro.model.AccountRole
 import com.achou.giro.model.BackendUserDto
 import com.achou.giro.model.LocalAccount
@@ -17,7 +18,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 object GiroBackendService {
-    const val BASE_URL = "https://messaging-socks-thin-grammar.trycloudflare.com"
+    val BASE_URL: String = BuildConfig.GIRO_API_BASE_URL.trimEnd('/')
 
     private suspend fun request(
         path: String,
@@ -27,7 +28,7 @@ object GiroBackendService {
     ): Pair<Int, String>? = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            val url = URL("$BASE_URL/$path".replace("//api", "/api"))
+            val url = URL("$BASE_URL/${path.trimStart('/')}")
             conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = timeoutMs
@@ -72,13 +73,24 @@ object GiroBackendService {
         blockedUntil = obj.optString("blocked_until").ifBlank { null }
     )
 
+    suspend fun fetchPublicMapboxToken(): String? {
+        val (status, raw) = request("api/config/public", "GET", timeoutMs = 10_000) ?: return null
+        if (status !in 200..299) return null
+        return try {
+            JSONObject(raw).optString("mapboxToken").ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun validateField(type: String, value: String, role: String): Pair<Boolean, String?> {
         val payload = JSONObject().apply {
             put("type", type)
             put("value", value)
             put("role", role)
         }
-        val (status, raw) = request("api/auth/validate", "POST", payload) ?: return true to null
+        val (status, raw) = request("api/auth/validate", "POST", payload)
+            ?: return false to "Sem conexão com o servidor. Confira se o Docker está ativo e tente novamente."
         if (status in 200..299) return true to null
         val err = try { JSONObject(raw).optString("error").ifBlank { null } } catch (_: Exception) { null }
         return false to (err ?: "Valor inválido.")
@@ -88,18 +100,18 @@ object GiroBackendService {
         val cleanDigits = account.document.filter { it.isDigit() }
         val payload = JSONObject().apply {
             put("role", account.role.raw)
-            put("full_name", account.name)
-            put("cpf", cleanDigits)
+            put("fullName", account.name)
+            put("document", cleanDigits)
             put("contact", account.contact)
             put("email", account.contact.lowercase())
             put("password", account.password)
-            put("lgpd_consent", true)
-            account.storeName?.let { put("store_name", it) }
-            account.storeAddress?.let { put("store_address", it) }
-            account.bikeType?.let { put("bike_type", it) }
-            account.bikeColor?.let { put("bike_color", it) }
-            account.bikePhotoBase64?.let { put("bike_photo_base64", it) }
-            account.facialPhotoBase64?.let { put("facial_photo_base64", it) }
+            put("lgpdConsent", true)
+            account.storeName?.let { put("storeName", it) }
+            account.storeAddress?.let { put("storeAddress", it) }
+            account.bikeType?.let { put("bikeType", it) }
+            account.bikeColor?.let { put("bikeColor", it) }
+            account.bikePhotoBase64?.let { put("transportPhotoBase64", it) }
+            account.facialPhotoBase64?.let { put("facialPhotoBase64", it) }
         }
 
         val (status, raw) = request("api/auth/register", "POST", payload, timeoutMs = 35_000)
@@ -239,6 +251,73 @@ object GiroBackendService {
             JSONObject(raw).optString("error").ifBlank { "Erro ao atualizar corrida." }
         } catch (_: Exception) {
             "Erro ao atualizar corrida."
+        }
+    }
+
+    data class StoreDeliveryRemoteState(
+        val deliveryId: String,
+        val code: String,
+        val status: String,
+        val driverName: String?,
+        val driverBikeModel: String?,
+        val driverRating: String?,
+        val driverLat: Double?,
+        val driverLng: Double?
+    )
+
+    suspend fun createStoreDelivery(
+        storeName: String,
+        pickupAddr: String,
+        clientName: String,
+        clientWhatsapp: String,
+        dropoffAddr: String,
+        payment: String,
+        lat: Double,
+        lng: Double
+    ): StoreDeliveryRemoteState? {
+        val payload = JSONObject().apply {
+            put("storeName", storeName)
+            put("pickupAddr", pickupAddr)
+            put("clientName", clientName)
+            put("clientWhatsapp", clientWhatsapp)
+            put("dropoffAddr", dropoffAddr)
+            put("payment", payment)
+            put("lat", lat)
+            put("lng", lng)
+        }
+        val (status, raw) = request("api/store/deliveries", "POST", payload, timeoutMs = 12_000) ?: return null
+        if (status !in 200..299) return null
+        return parseStoreState(raw)
+    }
+
+    suspend fun pollStoreDelivery(deliveryId: String): StoreDeliveryRemoteState? {
+        val encoded = URLEncoder.encode(deliveryId, "UTF-8")
+        val (status, raw) = request("api/store/deliveries/$encoded", "GET", timeoutMs = 10_000) ?: return null
+        if (status !in 200..299) return null
+        return parseStoreState(raw)
+    }
+
+    suspend fun cancelStoreDelivery(deliveryId: String) {
+        val encoded = URLEncoder.encode(deliveryId, "UTF-8")
+        request("api/store/deliveries/$encoded/cancel", "POST", JSONObject(), timeoutMs = 8_000)
+    }
+
+    private fun parseStoreState(raw: String): StoreDeliveryRemoteState? {
+        return try {
+            val d = JSONObject(raw).optJSONObject("delivery") ?: return null
+            val drv = d.optJSONObject("driver")
+            StoreDeliveryRemoteState(
+                deliveryId = d.optString("deliveryId"),
+                code = d.optString("code"),
+                status = d.optString("status", "searching"),
+                driverName = drv?.optString("name")?.ifBlank { null },
+                driverBikeModel = drv?.optString("bikeModel")?.ifBlank { null },
+                driverRating = drv?.optString("rating")?.ifBlank { null },
+                driverLat = if (drv != null && drv.has("lat")) drv.optDouble("lat") else null,
+                driverLng = if (drv != null && drv.has("lng")) drv.optDouble("lng") else null
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 }

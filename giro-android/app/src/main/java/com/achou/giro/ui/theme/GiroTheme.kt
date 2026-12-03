@@ -10,8 +10,10 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,6 +27,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -34,15 +38,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -50,7 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -149,12 +159,13 @@ fun GiroPrimaryButton(
 
     Button(
         onClick = {
-            focusManager.clearFocus()
             onClick()
+            focusManager.clearFocus()
         },
         enabled = enabled,
         interactionSource = interaction,
         shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = GiroColors.Accent,
             contentColor = GiroColors.Background,
@@ -163,6 +174,7 @@ fun GiroPrimaryButton(
         ),
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minWidth = 1.dp, minHeight = 54.dp)
             .height(54.dp)
             .scale(scale)
     ) {
@@ -193,11 +205,12 @@ fun GiroSecondaryButton(
     val focusManager = LocalFocusManager.current
     OutlinedButton(
         onClick = {
-            focusManager.clearFocus()
             onClick()
+            focusManager.clearFocus()
         },
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
         border = BorderStroke(1.dp, GiroColors.BorderStrong),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = GiroColors.Surface,
@@ -205,6 +218,7 @@ fun GiroSecondaryButton(
         ),
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minWidth = 1.dp, minHeight = 54.dp)
             .height(54.dp)
     ) {
         Text(
@@ -213,6 +227,59 @@ fun GiroSecondaryButton(
             maxLines = 1
         )
     }
+}
+
+class CpfCnpjVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text.filter { it.isDigit() }.take(14)
+        val formatted = formatCpfCnpjDigits(digits)
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val safe = offset.coerceIn(0, digits.length)
+                if (digits.length <= 11) {
+                    var extra = 0
+                    if (safe > 3) extra++
+                    if (safe > 6) extra++
+                    if (safe > 9) extra++
+                    return (safe + extra).coerceAtMost(formatted.length)
+                } else {
+                    var extra = 0
+                    if (safe > 2) extra++
+                    if (safe > 5) extra++
+                    if (safe > 8) extra++
+                    if (safe > 12) extra++
+                    return (safe + extra).coerceAtMost(formatted.length)
+                }
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                val prefix = formatted.take(offset.coerceIn(0, formatted.length))
+                return prefix.count { it.isDigit() }.coerceAtMost(digits.length)
+            }
+        }
+        return TransformedText(AnnotatedString(formatted), offsetMapping)
+    }
+}
+
+fun formatCpfCnpjDigits(raw: String): String {
+    val lim = raw.filter { it.isDigit() }.take(14)
+    val sb = StringBuilder()
+    if (lim.length <= 11) {
+        lim.forEachIndexed { idx, ch ->
+            if (idx == 3 || idx == 6) sb.append('.')
+            if (idx == 9) sb.append('-')
+            sb.append(ch)
+        }
+    } else {
+        lim.forEachIndexed { idx, ch ->
+            if (idx == 2 || idx == 5) sb.append('.')
+            if (idx == 8) sb.append('/')
+            if (idx == 12) sb.append('-')
+            sb.append(ch)
+        }
+    }
+    return sb.toString()
 }
 
 @Composable
@@ -224,46 +291,74 @@ fun GiroSingleTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
     isPassword: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     imeAction: ImeAction = ImeAction.Next,
     onSubmit: () -> Unit = {}
 ) {
+    var focused by remember { mutableStateOf(false) }
+    var revealed by remember { mutableStateOf(false) }
+
     Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = giroTextStyle(18f, FontWeight.Medium, GiroColors.TextSecondary.copy(alpha = 0.65f))
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = giroTextStyle(18f, FontWeight.Medium, GiroColors.TextPrimary),
+                    cursorBrush = SolidColor(GiroColors.Accent),
+                    visualTransformation = if (isPassword && !revealed) {
+                        PasswordVisualTransformation()
+                    } else {
+                        visualTransformation
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = keyboardType,
+                        capitalization = capitalization,
+                        imeAction = imeAction
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { onSubmit() },
+                        onNext = { onSubmit() },
+                        onGo = { onSubmit() }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focused = it.isFocused }
+                )
+            }
+
+            if (isPassword) {
+                Icon(
+                    imageVector = if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    contentDescription = if (revealed) "Ocultar senha" else "Mostrar senha",
+                    tint = GiroColors.TextSecondary,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clickable { revealed = !revealed }
+                )
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(GiroColors.Surface)
-                .border(1.dp, GiroColors.Hairline, RoundedCornerShape(14.dp))
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = giroTextStyle(16f, FontWeight.Medium, GiroColors.TextSecondary.copy(alpha = 0.65f))
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = giroTextStyle(16f, FontWeight.Medium, GiroColors.TextPrimary),
-                cursorBrush = SolidColor(GiroColors.Accent),
-                visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = keyboardType,
-                    capitalization = capitalization,
-                    imeAction = imeAction
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = { onSubmit() },
-                    onNext = { onSubmit() },
-                    onGo = { onSubmit() }
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+                .height(if (focused) 2.dp else 1.dp)
+                .background(if (focused) GiroColors.Accent else GiroColors.BorderStrong)
+        )
     }
 }
 

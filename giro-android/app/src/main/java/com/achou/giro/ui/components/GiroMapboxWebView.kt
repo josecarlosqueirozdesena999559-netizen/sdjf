@@ -2,7 +2,12 @@ package com.achou.giro.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.util.Log
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -25,6 +30,7 @@ import kotlin.math.abs
 fun GiroMapboxWebView(
     coordinate: GeoPoint?,
     modifier: Modifier = Modifier,
+    mapboxToken: String = "",
     destinationCoordinate: GeoPoint? = null,
     destinationQuery: String? = null,
     interactive: Boolean = false,
@@ -36,6 +42,7 @@ fun GiroMapboxWebView(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pageLoaded by remember { mutableStateOf(false) }
 
+    var lastToken by remember { mutableStateOf(mapboxToken) }
     var lastCoord by remember { mutableStateOf<GeoPoint?>(null) }
     var lastDestCoord by remember { mutableStateOf<GeoPoint?>(null) }
     var lastDestQuery by remember { mutableStateOf<String?>(null) }
@@ -49,16 +56,32 @@ fun GiroMapboxWebView(
         modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
                 setBackgroundColor(Color.parseColor("#080A08"))
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
+                    databaseEnabled = true
+                    allowContentAccess = true
+                    allowFileAccess = true
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
                     cacheMode = WebSettings.LOAD_DEFAULT
                     mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                     mediaPlaybackRequiresUserGesture = false
                 }
                 if (!interactive) {
                     setOnTouchListener { _, _: MotionEvent -> true }
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
+                        Log.d("GIRO_MAP", "${msg.messageLevel()}: ${msg.message()}")
+                        return true
+                    }
                 }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
@@ -70,6 +93,7 @@ fun GiroMapboxWebView(
                     buildMapHtml(
                         lat = initialLat,
                         lng = initialLng,
+                        initialToken = mapboxToken,
                         interactive = interactive,
                         showOriginMarker = showOriginMarker,
                         animateInitialZoom = animateInitialZoom,
@@ -92,9 +116,15 @@ fun GiroMapboxWebView(
         }
     }
 
-    LaunchedEffect(pageLoaded, followDriver, isSearching, coordinate, destinationCoordinate, destinationQuery) {
+    LaunchedEffect(pageLoaded, mapboxToken, followDriver, isSearching, coordinate, destinationCoordinate, destinationQuery) {
         val wv = webViewRef ?: return@LaunchedEffect
         if (!pageLoaded) return@LaunchedEffect
+
+        if (mapboxToken.isNotBlank() && lastToken != mapboxToken) {
+            lastToken = mapboxToken
+            val qTok = JSONObject.quote(mapboxToken)
+            wv.evaluateJavascript("window.giroSetToken && window.giroSetToken($qTok);", null)
+        }
 
         if (lastFollow != followDriver) {
             lastFollow = followDriver
@@ -153,6 +183,7 @@ private fun coordsEqual(a: GeoPoint?, b: GeoPoint?): Boolean {
 private fun buildMapHtml(
     lat: Double,
     lng: Double,
+    initialToken: String,
     interactive: Boolean,
     showOriginMarker: Boolean,
     animateInitialZoom: Boolean,
@@ -162,15 +193,16 @@ private fun buildMapHtml(
     val startZoom = if (animateInitialZoom) "16.6" else "16.4"
     val startPitch = if (animateInitialZoom) "48" else "58"
     val startBearing = if (animateInitialZoom) "-10" else "-16"
+    val quotedToken = JSONObject.quote(initialToken)
     return """
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <link href="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.css" rel="stylesheet">
+  <link href="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.css" rel="stylesheet">
   <style>
-    html, body, #map { margin:0; padding:0; width:100%; height:100%; background:#080A08; overflow:hidden; }
+    html, body, #map { margin:0; padding:0; width:100vw; height:100vh; background:#080A08; overflow:hidden; }
     .mapboxgl-ctrl-logo, .mapboxgl-ctrl-attrib { opacity:0.35; }
     .giro-origin-wrap { position:relative; width:34px; height:34px; display:flex; align-items:center; justify-content:center; }
     .giro-origin-pulse { position:absolute; width:20px; height:20px; border-radius:50%; background:rgba(168,242,42,0.42); animation:pulse 2s ease-out infinite; }
@@ -185,19 +217,48 @@ private fun buildMapHtml(
 </head>
 <body>
   <div id="map"></div>
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.js"></script>
+  <script src="https://api.mapbox.com/mapbox-gl-js/v2.15.0/mapbox-gl.js"></script>
   <script>
-    (async function bootGiroMap() {
-      let token = "";
-      try {
-        const res = await fetch("$apiBaseUrl/api/config/public");
-        if (res.ok) {
-          const cfg = await res.json();
-          if (cfg && cfg.mapboxToken) token = cfg.mapboxToken;
+    (function setupGiroMapRoot() {
+      let booted = false;
+      let latestToken = $quotedToken;
+      let bootTimer = null;
+
+      window.giroSetToken = function(t) {
+        if (t) {
+          latestToken = t;
+          tryBoot();
         }
-      } catch {}
-      if (!token || typeof mapboxgl === "undefined") return;
-      mapboxgl.accessToken = token;
+      };
+
+      async function fetchTokenFallback() {
+        if (latestToken) return;
+        try {
+          const res = await fetch("$apiBaseUrl/api/config/public");
+          if (res.ok) {
+            const cfg = await res.json();
+            if (cfg && cfg.mapboxToken) {
+              latestToken = cfg.mapboxToken;
+              tryBoot();
+            }
+          }
+        } catch (e) { console.warn("token fetch err", e); }
+      }
+
+      function tryBoot() {
+        if (booted || !latestToken || typeof mapboxgl === "undefined") return;
+        if (bootTimer) { clearInterval(bootTimer); bootTimer = null; }
+        bootWithToken(latestToken);
+      }
+
+      fetchTokenFallback();
+      bootTimer = setInterval(tryBoot, 150);
+      window.addEventListener("load", tryBoot);
+
+      function bootWithToken(token) {
+        if (booted || !token || typeof mapboxgl === "undefined") return;
+        booted = true;
+        mapboxgl.accessToken = token;
 
       let currentCenter = window.__giroPendingCenter || [$lng, $lat];
       let currentHeading = -16;
@@ -427,6 +488,7 @@ private fun buildMapHtml(
 
       map.on("load", () => {
         mapLoaded = true;
+        setTimeout(() => map.resize(), 120);
         const layers = map.getStyle().layers || [];
         const labelLayerId = layers.find(l => l.type === "symbol" && l.layout && l.layout["text-field"])?.id;
         if (!map.getLayer("giro-3d-buildings")) {
@@ -462,6 +524,8 @@ private fun buildMapHtml(
         else if (pendingQuery) { const q = pendingQuery; pendingQuery = null; window.giroSetRouteByQuery(q); }
         if (pendingSearching !== null) { const s = pendingSearching; pendingSearching = null; window.giroSetSearching(s); }
       });
+      }
+      tryBoot();
     })();
   </script>
 </body>

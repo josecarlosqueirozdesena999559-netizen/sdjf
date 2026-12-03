@@ -73,7 +73,7 @@ final class GiroBackendService {
             }
         }
         #if targetEnvironment(simulator)
-        return URL(string: "http://localhost:3080")
+        return URL(string: "http://localhost:3081")
         #else
         return URL(string: "https://messaging-socks-thin-grammar.trycloudflare.com")
         #endif
