@@ -23,6 +23,10 @@ final class PermissionsManager: NSObject, ObservableObject {
 
     override init() {
         self.locationStatus = locationManager.authorizationStatus
+        if let lat = UserDefaults.standard.object(forKey: "giro_cached_lat_v1") as? Double,
+           let lng = UserDefaults.standard.object(forKey: "giro_cached_lng_v1") as? Double {
+            self.userCoordinate = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+        }
         super.init()
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyBest
@@ -237,6 +241,8 @@ extension PermissionsManager: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let coord = locations.last?.coordinate else { return }
+        UserDefaults.standard.set(coord.latitude, forKey: "giro_cached_lat_v1")
+        UserDefaults.standard.set(coord.longitude, forKey: "giro_cached_lng_v1")
         Task { @MainActor in
             self.userCoordinate = coord
         }

@@ -598,9 +598,9 @@ struct AnalysisPendingView: View {
     private var heroSubtitle: String {
         switch status {
         case .pendingAnalysis:
-            return "Recebemos seus documentos, dados da bicicleta e reconhecimento facial. O acesso às entregas será liberado após a aprovação do admin."
+            return "Recebemos seus documentos, dados da bicicleta e reconhecimento facial. O acesso às entregas será liberado após a aprovação do seu cadastro."
         case .approved:
-            return "Seus documentos e reconhecimento facial foram verificados pelo admin. Agora você já pode ficar online e fazer entregas."
+            return "Seus documentos e reconhecimento facial foram verificados com sucesso. Agora você já pode ficar online e fazer entregas."
         case .rejected:
             let reason = account?.rejectionReason ?? "Documentos ou fotos não aprovados na verificação."
             return "Motivo: \(reason) O CPF informado ficará retido por 90 dias (até \(blockedDateText))."
@@ -609,7 +609,7 @@ struct AnalysisPendingView: View {
 
     private var thirdRowTitle: String {
         switch status {
-        case .pendingAnalysis: return "Aguardando aprovação do admin"
+        case .pendingAnalysis: return "Aguardando verificação"
         case .approved: return "Documentos aprovados"
         case .rejected: return "CPF retido por 90 dias"
         }
@@ -617,7 +617,7 @@ struct AnalysisPendingView: View {
 
     private var thirdRowSubtitle: String {
         switch status {
-        case .pendingAnalysis: return "Você poderá acessar o mapa assim que o admin liberar"
+        case .pendingAnalysis: return "Você poderá acessar o mapa assim que o cadastro for aprovado"
         case .approved: return "Conta liberada para entregas de bike"
         case .rejected: return "Novo cadastro liberado somente após \(blockedDateText)"
         }

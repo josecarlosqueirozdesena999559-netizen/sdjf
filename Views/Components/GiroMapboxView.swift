@@ -2,17 +2,18 @@ import SwiftUI
 import WebKit
 import CoreLocation
 
-// MARK: - Centralized Mapbox Configuration (Injected via Info.plist / Codemagic env or backend later)
+// MARK: - Centralized Mapbox Configuration
 enum GiroMapboxConfig {
     static var accessToken: String {
-        (Bundle.main.object(forInfoDictionaryKey: "MAPBOX_ACCESS_TOKEN") as? String ?? "")
+        let raw = (Bundle.main.object(forInfoDictionaryKey: "MAPBOX_ACCESS_TOKEN") as? String ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.contains("$(") ? "" : raw
     }
     static let styleURL = "mapbox://styles/mapbox/navigation-night-v1"
     static let defaultCoordinate = CLLocationCoordinate2D(latitude: -23.5614, longitude: -46.6559)
 }
 
-// MARK: - Native SwiftUI Mapbox 3D View
+// MARK: - Native SwiftUI Mapbox 3D View (Shared ProcessPool + Instant Load + Route Arrows)
 struct GiroMapboxView: UIViewRepresentable {
     var coordinate: CLLocationCoordinate2D?
     var destinationCoordinate: CLLocationCoordinate2D? = nil
@@ -22,12 +23,16 @@ struct GiroMapboxView: UIViewRepresentable {
     var animateInitialZoom: Bool = true
     var isSearching: Bool = false
 
+    private static let sharedProcessPool = WKProcessPool()
+
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        config.processPool = Self.sharedProcessPool
+        config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
 
         let webView = WKWebView(frame: .zero, configuration: config)
@@ -35,6 +40,7 @@ struct GiroMapboxView: UIViewRepresentable {
         webView.backgroundColor = UIColor(red: 8/255, green: 10/255, blue: 8/255, alpha: 1)
         webView.scrollView.isScrollEnabled = false
         webView.isUserInteractionEnabled = interactive
+        webView.allowsLinkPreview = false
         webView.navigationDelegate = context.coordinator
 
         let initial = coordinate ?? GiroMapboxConfig.defaultCoordinate
@@ -42,13 +48,16 @@ struct GiroMapboxView: UIViewRepresentable {
         context.coordinator.lastSearching = isSearching
         context.coordinator.lastDestinationCoordinate = destinationCoordinate
         context.coordinator.lastDestinationQuery = destinationQuery
+
+        let apiBase = GiroBackendService.shared.baseURL?.absoluteString ?? ""
         webView.loadHTMLString(
             Self.buildHTML(
                 lat: initial.latitude,
                 lng: initial.longitude,
                 interactive: interactive,
                 showOriginMarker: showOriginMarker,
-                animateInitialZoom: animateInitialZoom
+                animateInitialZoom: animateInitialZoom,
+                apiBaseUrl: apiBase
             ),
             baseURL: URL(string: "https://api.mapbox.com")
         )
@@ -56,58 +65,81 @@ struct GiroMapboxView: UIViewRepresentable {
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
-        if context.coordinator.lastSearching != isSearching {
-            context.coordinator.lastSearching = isSearching
-            let jsSearch = "window.giroSetSearching && window.giroSetSearching(\(isSearching ? "true" : "false"));"
-            webView.evaluateJavaScript(jsSearch, completionHandler: nil)
-        }
+        context.coordinator.pendingCoordinate = coordinate
+        context.coordinator.pendingSearching = isSearching
+        context.coordinator.pendingDestinationCoordinate = destinationCoordinate
+        context.coordinator.pendingDestinationQuery = destinationQuery
 
-        if let target = coordinate {
-            let moved: Bool
-            if let last = context.coordinator.lastCoordinate {
-                moved = abs(last.latitude - target.latitude) >= 0.0001 ||
-                        abs(last.longitude - target.longitude) >= 0.0001
-            } else {
-                moved = true
-            }
-            if moved {
-                context.coordinator.lastCoordinate = target
-                let js = "window.giroFlyTo && window.giroFlyTo(\(target.longitude), \(target.latitude));"
-                webView.evaluateJavaScript(js, completionHandler: nil)
-            }
-        }
-
-        // Route updates (direct coordinates OR geocoded street address)
-        let destChanged = !Self.coordsEqual(context.coordinator.lastDestinationCoordinate, destinationCoordinate)
-        let cleanQuery = destinationQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let lastQuery = context.coordinator.lastDestinationQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let queryChanged = cleanQuery != lastQuery
-
-        if destChanged || queryChanged {
-            context.coordinator.lastDestinationCoordinate = destinationCoordinate
-            context.coordinator.lastDestinationQuery = cleanQuery
-
-            if let dest = destinationCoordinate {
-                let js = "window.giroSetRoute && window.giroSetRoute(\(dest.longitude), \(dest.latitude));"
-                webView.evaluateJavaScript(js, completionHandler: nil)
-            } else if !cleanQuery.isEmpty, let escaped = Self.jsonStringLiteral(cleanQuery) {
-                let js = "window.giroSetRouteByQuery && window.giroSetRouteByQuery(\(escaped));"
-                webView.evaluateJavaScript(js, completionHandler: nil)
-            } else {
-                let js = "window.giroClearRoute && window.giroClearRoute();"
-                webView.evaluateJavaScript(js, completionHandler: nil)
-            }
-        }
+        guard context.coordinator.didFinishNavigation else { return }
+        context.coordinator.flushUpdates(to: webView)
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
+        var didFinishNavigation = false
         var lastCoordinate: CLLocationCoordinate2D?
         var lastDestinationCoordinate: CLLocationCoordinate2D?
         var lastDestinationQuery: String?
         var lastSearching: Bool = false
+
+        var pendingCoordinate: CLLocationCoordinate2D?
+        var pendingDestinationCoordinate: CLLocationCoordinate2D?
+        var pendingDestinationQuery: String?
+        var pendingSearching: Bool = false
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            didFinishNavigation = true
+            flushUpdates(to: webView, force: true)
+        }
+
+        func flushUpdates(to webView: WKWebView, force: Bool = false) {
+            if force || lastSearching != pendingSearching {
+                lastSearching = pendingSearching
+                let val = pendingSearching ? "true" : "false"
+                let jsSearch = "window.__giroPendingSearching = \(val); window.giroSetSearching && window.giroSetSearching(\(val));"
+                webView.evaluateJavaScript(jsSearch, completionHandler: nil)
+            }
+
+            if let target = pendingCoordinate {
+                let moved: Bool
+                if force {
+                    moved = true
+                } else if let last = lastCoordinate {
+                    moved = abs(last.latitude - target.latitude) >= 0.0001 ||
+                            abs(last.longitude - target.longitude) >= 0.0001
+                } else {
+                    moved = true
+                }
+                if moved {
+                    lastCoordinate = target
+                    let js = "window.__giroPendingCenter = [\(target.longitude), \(target.latitude)]; window.giroFlyTo && window.giroFlyTo(\(target.longitude), \(target.latitude));"
+                    webView.evaluateJavaScript(js, completionHandler: nil)
+                }
+            }
+
+            let destChanged = force || !GiroMapboxView.coordsEqual(lastDestinationCoordinate, pendingDestinationCoordinate)
+            let cleanQuery = pendingDestinationQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let lastQuery = lastDestinationQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let queryChanged = force || (cleanQuery != lastQuery)
+
+            if destChanged || queryChanged {
+                lastDestinationCoordinate = pendingDestinationCoordinate
+                lastDestinationQuery = cleanQuery
+
+                if let dest = pendingDestinationCoordinate {
+                    let js = "window.__giroPendingDest = [\(dest.longitude), \(dest.latitude)]; window.__giroPendingQuery = null; window.giroSetRoute && window.giroSetRoute(\(dest.longitude), \(dest.latitude));"
+                    webView.evaluateJavaScript(js, completionHandler: nil)
+                } else if !cleanQuery.isEmpty, let escaped = GiroMapboxView.jsonStringLiteral(cleanQuery) {
+                    let js = "window.__giroPendingQuery = \(escaped); window.__giroPendingDest = null; window.giroSetRouteByQuery && window.giroSetRouteByQuery(\(escaped));"
+                    webView.evaluateJavaScript(js, completionHandler: nil)
+                } else if !force {
+                    let js = "window.__giroPendingDest = null; window.__giroPendingQuery = null; window.giroClearRoute && window.giroClearRoute();"
+                    webView.evaluateJavaScript(js, completionHandler: nil)
+                }
+            }
+        }
     }
 
-    private static func coordsEqual(_ lhs: CLLocationCoordinate2D?, _ rhs: CLLocationCoordinate2D?) -> Bool {
+    static func coordsEqual(_ lhs: CLLocationCoordinate2D?, _ rhs: CLLocationCoordinate2D?) -> Bool {
         switch (lhs, rhs) {
         case (nil, nil):
             return true
@@ -118,7 +150,7 @@ struct GiroMapboxView: UIViewRepresentable {
         }
     }
 
-    private static func jsonStringLiteral(_ value: String) -> String? {
+    static func jsonStringLiteral(_ value: String) -> String? {
         guard let data = try? JSONSerialization.data(withJSONObject: [value]),
               let raw = String(data: data, encoding: .utf8),
               raw.count >= 2 else {
@@ -132,16 +164,19 @@ struct GiroMapboxView: UIViewRepresentable {
         lng: Double,
         interactive: Bool,
         showOriginMarker: Bool,
-        animateInitialZoom: Bool
+        animateInitialZoom: Bool,
+        apiBaseUrl: String
     ) -> String {
         let token = GiroMapboxConfig.accessToken
         let style = GiroMapboxConfig.styleURL
         let interactiveFlag = interactive ? "true" : "false"
         let showPinFlag = showOriginMarker ? "true" : "false"
-        let startZoom = animateInitialZoom ? "12.2" : "16.0"
-        let startPitch = animateInitialZoom ? "0" : "56"
-        let startBearing = animateInitialZoom ? "0" : "-16"
+        // Start directly near target street zoom so map + 3D buildings render immediately with no slow zoom-out delay
+        let startZoom = animateInitialZoom ? "14.8" : "16.0"
+        let startPitch = animateInitialZoom ? "36" : "54"
+        let startBearing = animateInitialZoom ? "-8" : "-16"
         let animateFlag = animateInitialZoom ? "true" : "false"
+        let safeApiBase = apiBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
         return """
         <!DOCTYPE html>
@@ -219,32 +254,30 @@ struct GiroMapboxView: UIViewRepresentable {
           <div id="map"></div>
           <script src="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.js"></script>
           <script>
-            const token = "\(token)";
-            if (token && typeof mapboxgl !== "undefined") {
-              mapboxgl.accessToken = token;
-              const map = new mapboxgl.Map({
-                container: "map",
-                style: "\(style)",
-                center: [\(lng), \(lat)],
-                zoom: \(startZoom),
-                pitch: \(startPitch),
-                bearing: \(startBearing),
-                interactive: \(interactiveFlag),
-                antialias: true
-              });
+            (async function bootGiroMap() {
+              let token = "\(token)";
+              const apiBase = "\(safeApiBase)";
 
-              let originMarker = null;
-              if (\(showPinFlag)) {
-                const originEl = document.createElement("div");
-                originEl.className = "giro-origin-wrap";
-                originEl.innerHTML = '<span class="giro-origin-pulse"></span><span class="giro-origin-dot"></span>';
-                originMarker = new mapboxgl.Marker({ element: originEl, anchor: "center" })
-                  .setLngLat([\(lng), \(lat)])
-                  .addTo(map);
+              if (!token && apiBase) {
+                try {
+                  const res = await fetch(apiBase + "/api/config/public");
+                  if (res.ok) {
+                    const cfg = await res.json();
+                    if (cfg && cfg.mapboxToken) token = cfg.mapboxToken;
+                  }
+                } catch {}
               }
 
+              if (!token || typeof mapboxgl === "undefined") return;
+              mapboxgl.accessToken = token;
+
+              let currentCenter = window.__giroPendingCenter || [\(lng), \(lat)];
               let mapLoaded = false;
-              let currentCenter = [\(lng), \(lat)];
+              let pendingCenter = window.__giroPendingCenter || null;
+              let pendingSearching = typeof window.__giroPendingSearching === "boolean" ? window.__giroPendingSearching : null;
+              let pendingDestCoords = window.__giroPendingDest || null;
+              let pendingQuery = window.__giroPendingQuery || null;
+              let originMarker = null;
               let destMarker = null;
               let radarMarker = null;
               let searchZoomTimer = null;
@@ -252,7 +285,28 @@ struct GiroMapboxView: UIViewRepresentable {
               let routeAnimFrame = null;
               let activeRouteMetrics = null;
               let queryDebounceTimer = null;
-              let pendingDestCoords = null;
+
+              const map = new mapboxgl.Map({
+                container: "map",
+                style: "\(style)",
+                center: currentCenter,
+                zoom: \(startZoom),
+                pitch: \(startPitch),
+                bearing: \(startBearing),
+                interactive: \(interactiveFlag),
+                antialias: false,
+                fadeDuration: 120,
+                maxTileCacheSize: 40
+              });
+
+              if (\(showPinFlag)) {
+                const originEl = document.createElement("div");
+                originEl.className = "giro-origin-wrap";
+                originEl.innerHTML = '<span class="giro-origin-pulse"></span><span class="giro-origin-dot"></span>';
+                originMarker = new mapboxgl.Marker({ element: originEl, anchor: "center" })
+                  .setLngLat(currentCenter)
+                  .addTo(map);
+              }
 
               function registerRouteArrowIcon() {
                 if (map.hasImage("giro-route-arrow")) return;
@@ -424,8 +478,34 @@ struct GiroMapboxView: UIViewRepresentable {
                   maxZoom: 16.8,
                   pitch: 52,
                   bearing: -12,
-                  duration: 1100
+                  duration: 750
                 });
+              }
+
+              function moveCameraFast(target) {
+                const distKm = haversineKm(currentCenter, target);
+                currentCenter = target;
+                if (originMarker) originMarker.setLngLat(currentCenter);
+                if (radarMarker) radarMarker.setLngLat(currentCenter);
+                if (destMarker) return;
+
+                if (distKm > 1.5) {
+                  map.jumpTo({
+                    center: currentCenter,
+                    zoom: 16.2,
+                    pitch: 54,
+                    bearing: -16
+                  });
+                } else {
+                  map.easeTo({
+                    center: currentCenter,
+                    zoom: 16.2,
+                    pitch: 54,
+                    bearing: -16,
+                    duration: 550,
+                    essential: true
+                  });
+                }
               }
 
               window.giroClearRoute = function() {
@@ -465,7 +545,54 @@ struct GiroMapboxView: UIViewRepresentable {
                       drawRouteTo(center);
                     }
                   } catch {}
-                }, 480);
+                }, 420);
+              };
+
+              window.giroFlyTo = function(newLng, newLat) {
+                const next = [newLng, newLat];
+                if (!mapLoaded) {
+                  pendingCenter = next;
+                  return;
+                }
+                moveCameraFast(next);
+              };
+
+              window.giroSetSearching = function(active) {
+                if (!mapLoaded) {
+                  pendingSearching = active;
+                  return;
+                }
+                if (searchZoomTimer) {
+                  clearInterval(searchZoomTimer);
+                  searchZoomTimer = null;
+                }
+                if (radarMarker) {
+                  radarMarker.remove();
+                  radarMarker = null;
+                }
+                if (!active) {
+                  map.easeTo({ center: currentCenter, zoom: 16.2, pitch: 54, bearing: -16, duration: 550 });
+                  return;
+                }
+                const radarEl = document.createElement("div");
+                radarEl.className = "uber-radar-wrap";
+                radarEl.innerHTML = '<span class="uber-radar-ring"></span><span class="uber-radar-ring"></span><span class="uber-radar-ring"></span>';
+                radarMarker = new mapboxgl.Marker({ element: radarEl, anchor: "center" })
+                  .setLngLat(currentCenter)
+                  .addTo(map);
+
+                zoomWide = true;
+                map.easeTo({ center: currentCenter, zoom: 14.9, pitch: 50, bearing: -8, duration: 700 });
+                searchZoomTimer = setInterval(() => {
+                  zoomWide = !zoomWide;
+                  map.easeTo({
+                    center: currentCenter,
+                    zoom: zoomWide ? 14.9 : 16.3,
+                    pitch: zoomWide ? 48 : 56,
+                    bearing: zoomWide ? -22 : 8,
+                    duration: 1200
+                  });
+                }, 1350);
               };
 
               map.on("load", () => {
@@ -489,7 +616,6 @@ struct GiroMapboxView: UIViewRepresentable {
                   }, labelLayerId);
                 }
 
-                // Route line + animated directional GPS arrows
                 map.addSource("giro-route", {
                   type: "geojson",
                   data: { type: "FeatureCollection", features: [] }
@@ -530,74 +656,37 @@ struct GiroMapboxView: UIViewRepresentable {
                   paint: { "icon-opacity": ["get", "opacity"] }
                 });
 
+                if (pendingCenter) {
+                  const c = pendingCenter;
+                  pendingCenter = null;
+                  moveCameraFast(c);
+                } else if (\(animateFlag)) {
+                  map.easeTo({
+                    center: currentCenter,
+                    zoom: 16.2,
+                    pitch: 54,
+                    bearing: -16,
+                    duration: 550,
+                    essential: true
+                  });
+                }
+
                 if (pendingDestCoords) {
                   const target = pendingDestCoords;
                   pendingDestCoords = null;
                   drawRouteTo(target);
-                } else if (\(animateFlag)) {
-                  map.flyTo({
-                    center: [\(lng), \(lat)],
-                    zoom: 16.4,
-                    pitch: 56,
-                    bearing: -16,
-                    speed: 1.05,
-                    curve: 1.35,
-                    essential: true
-                  });
+                } else if (pendingQuery) {
+                  const q = pendingQuery;
+                  pendingQuery = null;
+                  window.giroSetRouteByQuery(q);
+                }
+                if (pendingSearching !== null) {
+                  const s = pendingSearching;
+                  pendingSearching = null;
+                  window.giroSetSearching(s);
                 }
               });
-
-              window.giroFlyTo = function(newLng, newLat) {
-                currentCenter = [newLng, newLat];
-                if (originMarker) originMarker.setLngLat(currentCenter);
-                if (radarMarker) radarMarker.setLngLat(currentCenter);
-                if (!destMarker) {
-                  map.flyTo({
-                    center: currentCenter,
-                    zoom: 16.4,
-                    pitch: 56,
-                    bearing: -16,
-                    speed: 1.05,
-                    curve: 1.35,
-                    essential: true
-                  });
-                }
-              };
-
-              window.giroSetSearching = function(active) {
-                if (searchZoomTimer) {
-                  clearInterval(searchZoomTimer);
-                  searchZoomTimer = null;
-                }
-                if (radarMarker) {
-                  radarMarker.remove();
-                  radarMarker = null;
-                }
-                if (!active) {
-                  map.flyTo({ center: currentCenter, zoom: 16.4, pitch: 56, bearing: -16, duration: 900 });
-                  return;
-                }
-                const radarEl = document.createElement("div");
-                radarEl.className = "uber-radar-wrap";
-                radarEl.innerHTML = '<span class="uber-radar-ring"></span><span class="uber-radar-ring"></span><span class="uber-radar-ring"></span>';
-                radarMarker = new mapboxgl.Marker({ element: radarEl, anchor: "center" })
-                  .setLngLat(currentCenter)
-                  .addTo(map);
-
-                zoomWide = true;
-                map.easeTo({ center: currentCenter, zoom: 14.9, pitch: 50, bearing: -8, duration: 1100 });
-                searchZoomTimer = setInterval(() => {
-                  zoomWide = !zoomWide;
-                  map.easeTo({
-                    center: currentCenter,
-                    zoom: zoomWide ? 14.9 : 16.5,
-                    pitch: zoomWide ? 48 : 58,
-                    bearing: zoomWide ? -24 : 8,
-                    duration: 1400
-                  });
-                }, 1500);
-              };
-            }
+            })();
           </script>
         </body>
         </html>
