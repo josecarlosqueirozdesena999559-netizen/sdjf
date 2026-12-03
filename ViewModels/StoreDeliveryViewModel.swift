@@ -11,7 +11,7 @@ enum StoreDeliveryPhase: Equatable {
     case delivered
 }
 
-enum StoreDeliveryStatus: String, Codable {
+enum StoreDeliveryStatus: String, Codable, Sendable {
     case emRota = "em_rota"
     case entregue = "entregue"
 
@@ -23,7 +23,7 @@ enum StoreDeliveryStatus: String, Codable {
     }
 }
 
-struct StoreDeliveryRecord: Identifiable, Codable {
+struct StoreDeliveryRecord: Identifiable, Codable, Sendable {
     let id: UUID
     let code: String
     let clientName: String
@@ -126,7 +126,8 @@ final class StoreDeliveryViewModel: ObservableObject {
                 acceptedDriverBikeModel = remote.driverBikeModel ?? ""
                 riderAverageRating = Double((remote.driverRating ?? "").replacingOccurrences(of: ",", with: ".")) ?? 0
             }
-            if let idx = deliveries.firstIndex(where: { $0.id == record.id }) { deliveries[idx] = record }
+            let recordID = record.id
+            if let idx = deliveries.firstIndex(where: { $0.id == recordID }) { deliveries[idx] = record }
             switch remote.status {
             case "accepted": phase = .comingToStore
             case "arrived": phase = .arrivedAtStore
