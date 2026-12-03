@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreLocation
 
 @MainActor
 final class AuthFlowViewModel: ObservableObject {
@@ -31,17 +32,47 @@ final class AuthFlowViewModel: ObservableObject {
     @Published var authenticatedAccount: GiroLocalAccount?
 
     private let accountsKey = "giro_ios_accounts_v1"
+    private let activeSessionKey = "giro_active_session_contact_v1"
     private let legacyResetKey = "giro_did_reset_users_v2"
+    private let askedLocationKey = "giro_permission_location_asked_v1"
+    private let askedNotificationKey = "giro_permission_notification_asked_v1"
 
     init() {
         let defaults = UserDefaults.standard
         if !defaults.bool(forKey: legacyResetKey) {
             defaults.removeObject(forKey: accountsKey)
+            defaults.removeObject(forKey: activeSessionKey)
             defaults.removeObject(forKey: "giro_driver_avatar_jpeg_v1")
             defaults.removeObject(forKey: "giro_driver_bike_photo_png_v1")
             defaults.removeObject(forKey: "giro_driver_bike_model_v1")
             defaults.set(true, forKey: legacyResetKey)
         }
+
+        if let savedContact = defaults.string(forKey: activeSessionKey),
+           let savedAccount = loadAccounts().first(where: { $0.contact.lowercased() == savedContact.lowercased() }) {
+            self.authenticatedAccount = savedAccount
+            self.selectedRole = savedAccount.role
+            if savedAccount.role == .cyclist && savedAccount.verificationStatus != .approved {
+                self.route = .analysisPending
+                Task { await refreshVerificationStatus() }
+            } else {
+                self.route = resolvedPostAuthRoute(for: savedAccount, isNewAccount: false)
+                Task { await refreshVerificationStatus() }
+            }
+        }
+    }
+
+    private func resolvedPostAuthRoute(for account: GiroLocalAccount, isNewAccount: Bool) -> GiroAuthRoute {
+        let locStatus = CLLocationManager().authorizationStatus
+        let askedLocation = UserDefaults.standard.bool(forKey: askedLocationKey) || locStatus != .notDetermined
+        if !askedLocation {
+            return .permissionLocation(isNewAccount: isNewAccount)
+        }
+        let askedNotification = UserDefaults.standard.bool(forKey: askedNotificationKey)
+        if !askedNotification {
+            return .permissionNotifications(isNewAccount: isNewAccount)
+        }
+        return account.role == .store ? .storeHome : .driverHome
     }
 
     // MARK: - Navigation Helpers
@@ -150,10 +181,11 @@ final class AuthFlowViewModel: ObservableObject {
     func proceedAfterApproval() {
         guard let acc = authenticatedAccount, acc.verificationStatus == .approved else { return }
         selectedRole = acc.role
-        go(to: .permissionLocation(isNewAccount: true), forward: true)
+        go(to: resolvedPostAuthRoute(for: acc, isNewAccount: true), forward: true)
     }
 
     func logout() {
+        UserDefaults.standard.removeObject(forKey: activeSessionKey)
         authenticatedAccount = nil
         go(to: .welcome, forward: false)
     }
@@ -184,6 +216,7 @@ final class AuthFlowViewModel: ObservableObject {
 
     private func persistUpdatedAccount(_ updated: GiroLocalAccount) {
         authenticatedAccount = updated
+        UserDefaults.standard.set(updated.contact.lowercased(), forKey: activeSessionKey)
         var accounts = loadAccounts()
         if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == updated.contact.lowercased() }) {
             accounts[idx] = updated
@@ -199,6 +232,7 @@ final class AuthFlowViewModel: ObservableObject {
             accounts.removeAll { $0.contact.lowercased() == acc.contact.lowercased() }
             saveAccounts(accounts)
         }
+        UserDefaults.standard.removeObject(forKey: activeSessionKey)
         authenticatedAccount = nil
         go(to: .welcome, forward: false)
     }
@@ -224,12 +258,13 @@ final class AuthFlowViewModel: ObservableObject {
         let saved = loadAccounts()
         if let match = saved.first(where: { $0.contact.lowercased() == normalized && $0.password == loginPassword }) {
             authenticatedAccount = match
+            UserDefaults.standard.set(match.contact.lowercased(), forKey: activeSessionKey)
             if match.role == .cyclist && match.verificationStatus != .approved {
                 go(to: .analysisPending, forward: true)
                 Task { await refreshVerificationStatus() }
                 return
             }
-            go(to: .permissionLocation(isNewAccount: false), forward: true)
+            go(to: resolvedPostAuthRoute(for: match, isNewAccount: false), forward: true)
             return
         }
 
@@ -258,7 +293,7 @@ final class AuthFlowViewModel: ObservableObject {
                 if role == .cyclist && status != .approved {
                     go(to: .analysisPending, forward: true)
                 } else {
-                    go(to: .permissionLocation(isNewAccount: false), forward: true)
+                    go(to: resolvedPostAuthRoute(for: account, isNewAccount: false), forward: true)
                 }
             } else {
                 errorMessage = "E-mail/telefone ou senha incorretos."
@@ -550,7 +585,7 @@ final class AuthFlowViewModel: ObservableObject {
                 finalAccount.backendUserId = dto.id
             }
             persistUpdatedAccount(finalAccount)
-            go(to: .permissionLocation(isNewAccount: true), forward: true)
+            go(to: resolvedPostAuthRoute(for: finalAccount, isNewAccount: true), forward: true)
         }
     }
 

@@ -702,12 +702,21 @@ struct LocationPermissionView: View {
             VStack(spacing: 12) {
                 GiroPrimaryButton(title: "Permitir localização", systemImage: nil) {
                     permissions.requestLocationPermission {
-                        auth.go(to: .permissionNotifications(isNewAccount: isNewAccount), forward: true)
+                        if permissions.hasAskedNotificationPermission {
+                            auth.enterAppHome()
+                        } else {
+                            auth.go(to: .permissionNotifications(isNewAccount: isNewAccount), forward: true)
+                        }
                     }
                 }
 
                 Button {
-                    auth.go(to: .permissionNotifications(isNewAccount: isNewAccount), forward: true)
+                    permissions.markLocationPermissionAsked(granted: permissions.isLocationGranted)
+                    if permissions.hasAskedNotificationPermission {
+                        auth.enterAppHome()
+                    } else {
+                        auth.go(to: .permissionNotifications(isNewAccount: isNewAccount), forward: true)
+                    }
                 } label: {
                     Text("Agora não")
                         .font(.giro(15, weight: .semibold))
@@ -774,6 +783,7 @@ struct NotificationPermissionView: View {
                 }
 
                 Button {
+                    permissions.markNotificationPermissionAsked(granted: permissions.isNotificationGranted)
                     auth.enterAppHome()
                 } label: {
                     Text("Agora não")

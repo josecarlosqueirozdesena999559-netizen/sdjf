@@ -20,6 +20,11 @@ final class PermissionsManager: NSObject, ObservableObject {
     private let onlineCategoryId = "GIRO_DRIVER_ONLINE_CAT"
     private let rideCategoryId = "GIRO_INCOMING_RIDE_CAT"
     private let onlineNotificationId = "giro_driver_online_status"
+    private let askedLocationKey = "giro_permission_location_asked_v1"
+    private let askedNotificationKey = "giro_permission_notification_asked_v1"
+    private let grantedLocationKey = "giro_permission_location_granted_v1"
+    private let grantedNotificationKey = "giro_permission_notification_granted_v1"
+    private var isTrackingDriver = false
 
     override init() {
         self.locationStatus = locationManager.authorizationStatus
@@ -33,7 +38,12 @@ final class PermissionsManager: NSObject, ObservableObject {
         registerNotificationCategories()
 
         if locationStatus == .authorizedWhenInUse || locationStatus == .authorizedAlways {
+            UserDefaults.standard.set(true, forKey: askedLocationKey)
+            UserDefaults.standard.set(true, forKey: grantedLocationKey)
             locationManager.requestLocation()
+        } else if locationStatus != .notDetermined {
+            UserDefaults.standard.set(true, forKey: askedLocationKey)
+            UserDefaults.standard.set(false, forKey: grantedLocationKey)
         }
 
         Task {
@@ -87,7 +97,7 @@ final class PermissionsManager: NSObject, ObservableObject {
         UNUserNotificationCenter.current().add(request)
     }
 
-    func scheduleIncomingRideAlert(storeName: String, fareText: String, distanceText: String, delaySeconds: TimeInterval = 5) {
+    func scheduleIncomingRideAlert(storeName: String, fareText: String, distanceText: String, delaySeconds: TimeInterval = 1) {
         let content = UNMutableNotificationContent()
         content.title = "Nova entrega · \(fareText)"
         content.body = "\(storeName) (\(distanceText)). Toque para abrir o GIRO e aceitar."
@@ -95,9 +105,30 @@ final class PermissionsManager: NSObject, ObservableObject {
         content.categoryIdentifier = rideCategoryId
         content.interruptionLevel = .timeSensitive
 
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, delaySeconds), repeats: false)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(0.5, delaySeconds), repeats: false)
         let request = UNNotificationRequest(identifier: "giro_ride_\(UUID().uuidString)", content: content, trigger: trigger)
         UNUserNotificationCenter.current().add(request)
+    }
+
+    func startDriverTracking() {
+        guard isLocationGranted, !isTrackingDriver else { return }
+        isTrackingDriver = true
+        locationManager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+        locationManager.distanceFilter = 4
+        if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
+           modes.contains("location") {
+            locationManager.allowsBackgroundLocationUpdates = true
+            locationManager.pausesLocationUpdatesAutomatically = false
+        }
+        locationManager.startUpdatingLocation()
+    }
+
+    func stopDriverTracking() {
+        guard isTrackingDriver else { return }
+        isTrackingDriver = false
+        locationManager.allowsBackgroundLocationUpdates = false
+        locationManager.desiredAccuracy = kCLLocationAccuracyBest
+        locationManager.stopUpdatingLocation()
     }
 
     func clearDriverOnlineNotifications() {
@@ -140,25 +171,52 @@ final class PermissionsManager: NSObject, ObservableObject {
         notificationStatus == .authorized || notificationStatus == .provisional || notificationStatus == .ephemeral
     }
 
+    var hasAskedLocationPermission: Bool {
+        UserDefaults.standard.bool(forKey: askedLocationKey) || locationStatus != .notDetermined
+    }
+
+    var hasAskedNotificationPermission: Bool {
+        UserDefaults.standard.bool(forKey: askedNotificationKey) || notificationStatus != .notDetermined
+    }
+
+    func markLocationPermissionAsked(granted: Bool? = nil) {
+        UserDefaults.standard.set(true, forKey: askedLocationKey)
+        if let granted {
+            UserDefaults.standard.set(granted, forKey: grantedLocationKey)
+        }
+    }
+
+    func markNotificationPermissionAsked(granted: Bool? = nil) {
+        UserDefaults.standard.set(true, forKey: askedNotificationKey)
+        if let granted {
+            UserDefaults.standard.set(granted, forKey: grantedNotificationKey)
+        }
+    }
+
     func requestLocationPermission(completion: @escaping () -> Void) {
         let status = locationManager.authorizationStatus
         locationStatus = status
 
         switch status {
         case .notDetermined:
+            markLocationPermissionAsked()
             locationCompletion = completion
             locationManager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse, .authorizedAlways:
+            markLocationPermissionAsked(granted: true)
             locationManager.requestLocation()
             completion()
         default:
+            markLocationPermissionAsked(granted: false)
             completion()
         }
     }
 
     func requestNotificationPermission(completion: @escaping () -> Void) {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { [weak self] _, _ in
+        markNotificationPermissionAsked()
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { [weak self] granted, _ in
             Task { @MainActor in
+                self?.markNotificationPermissionAsked(granted: granted)
                 await self?.refreshNotificationStatus()
                 completion()
             }
@@ -168,6 +226,9 @@ final class PermissionsManager: NSObject, ObservableObject {
     func refreshNotificationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         notificationStatus = settings.authorizationStatus
+        if settings.authorizationStatus != .notDetermined {
+            markNotificationPermissionAsked(granted: isNotificationGranted)
+        }
     }
 
     func fetchCurrentAddress(completion: @escaping (String?) -> Void) {

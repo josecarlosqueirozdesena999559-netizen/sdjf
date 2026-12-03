@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum DriverTab: String, CaseIterable {
     case inicio = "Início"
@@ -30,10 +31,11 @@ struct DriverMainView: View {
     @State private var isProcessingRideAction = false
     @State private var todayEarnings: Double = 0.0
     @State private var pollTask: Task<Void, Never>?
+    @State private var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
+            ZStack(alignment: .bottom) {
                 // Keep Mapbox 3D always mounted so switching tabs is instant with zero reload
                 driverMapTab
                     .opacity(selectedTab == .inicio ? 1 : 0)
@@ -43,6 +45,51 @@ struct DriverMainView: View {
                     DriverRidesView()
                 } else if selectedTab == .perfil {
                     DriverProfileView()
+                }
+
+                // Persistent status banner when on Corridas/Perfil while Online or Active Ride
+                if selectedTab != .inicio && (isOnline || activeRide != nil) {
+                    VStack {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(GiroColors.accent)
+                                .frame(width: 8, height: 8)
+                                .shadow(color: GiroColors.accent, radius: 4)
+
+                            Text(activeRide != nil ? "Corrida em andamento · \(activeRide?.storeName ?? "")" : "Você está online · Aguardando corridas")
+                                .font(.giro(13, weight: .bold))
+                                .foregroundStyle(GiroColors.textPrimary)
+                                .lineLimit(1)
+
+                            Spacer()
+
+                            Button {
+                                selectedTab = .inicio
+                            } label: {
+                                Text("Abrir mapa")
+                                    .font(.giro(12, weight: .bold))
+                                    .foregroundStyle(GiroColors.background)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                                    .background(GiroColors.accent)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(Color(hex: 0x0E110E).opacity(0.95))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(GiroColors.accent.opacity(0.45), lineWidth: 1))
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
+
+                        Spacer()
+                    }
+                    .allowsHitTesting(true)
+                }
+
+                if selectedTab != .inicio, let offer = incomingOffer, activeRide == nil {
+                    incomingOfferCard(offer)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -77,25 +124,33 @@ struct DriverMainView: View {
         }
         .background(GiroColors.background.ignoresSafeArea())
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background && isOnline {
+            if phase == .background && (isOnline || activeRide != nil) {
                 permissions.notifyDriverOnlineInBackground()
+                beginBackgroundPollingTask()
             } else if phase == .active {
                 permissions.clearDriverOnlineNotifications()
+                endBackgroundPollingTask()
             }
         }
         .onChange(of: isOnline) { _, online in
             if online {
+                permissions.startDriverTracking()
                 startDriverDispatchLoop()
             } else {
+                permissions.stopDriverTracking()
                 stopDriverDispatchLoop()
                 permissions.clearDriverOnlineNotifications()
                 permissions.stopRideAlertSound()
                 voiceNavigator.stopSpeaking()
+                endBackgroundPollingTask()
             }
         }
         .onDisappear {
+            permissions.stopDriverTracking()
             stopDriverDispatchLoop()
             permissions.stopRideAlertSound()
+            voiceNavigator.stopSpeaking()
+            endBackgroundPollingTask()
         }
         .onReceive(NotificationCenter.default.publisher(for: .giroDriverGoOffline)) { _ in
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
@@ -165,6 +220,14 @@ struct DriverMainView: View {
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                             incomingOffer = offer
                         }
+                        if scenePhase != .active {
+                            permissions.scheduleIncomingRideAlert(
+                                storeName: offer.storeName,
+                                fareText: formatCurrency(offer.value),
+                                distanceText: "\(String(format: "%.1f", offer.km)) km",
+                                delaySeconds: 1
+                            )
+                        }
                         permissions.startRideAlertSound()
                         voiceNavigator.speak("Nova corrida de \(offer.storeName). Valor \(formatCurrency(offer.value)).")
                     }
@@ -174,6 +237,7 @@ struct DriverMainView: View {
                             incomingOffer = nil
                         }
                         permissions.stopRideAlertSound()
+                        voiceNavigator.stopSpeaking()
                     }
                 }
 
@@ -181,6 +245,21 @@ struct DriverMainView: View {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
+    }
+
+    private func beginBackgroundPollingTask() {
+        guard backgroundTaskId == .invalid else { return }
+        backgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "GiroDriverDispatch") {
+            Task { @MainActor in
+                endBackgroundPollingTask()
+            }
+        }
+    }
+
+    private func endBackgroundPollingTask() {
+        guard backgroundTaskId != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTaskId)
+        backgroundTaskId = .invalid
     }
 
     private func stopDriverDispatchLoop() {
@@ -198,6 +277,7 @@ struct DriverMainView: View {
         isProcessingRideAction = true
         rideError = nil
         permissions.stopRideAlertSound()
+        voiceNavigator.stopSpeaking()
         let driverId = driverDispatchId
 
         Task { @MainActor in
@@ -212,6 +292,7 @@ struct DriverMainView: View {
                     activeRide = offer
                     rideStage = "accepted"
                     confirmationCodeInput = ""
+                    selectedTab = .inicio
                 }
                 voiceNavigator.speak("Corrida aceita. Siga para retirada em \(offer.pickupAddr).")
             } else {
@@ -223,6 +304,7 @@ struct DriverMainView: View {
 
     private func declineOffer(_ offer: GiroRideOfferDTO) {
         permissions.stopRideAlertSound()
+        voiceNavigator.stopSpeaking()
         withAnimation {
             incomingOffer = nil
         }
@@ -268,53 +350,74 @@ struct DriverMainView: View {
     }
 
     @ViewBuilder
+    private func rideAddressRow(assetName: String, label: String, address: String, isPrimary: Bool = true) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(assetName)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 22, height: 22)
+                .padding(6)
+                .background(GiroColors.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .stroke(GiroColors.hairline, lineWidth: 1)
+                )
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.giro(11, weight: .bold))
+                    .foregroundStyle(isPrimary ? GiroColors.accent : GiroColors.textSecondary)
+                Text(address)
+                    .font(.giro(13.5, weight: .semibold))
+                    .foregroundStyle(isPrimary ? GiroColors.textPrimary : GiroColors.textSecondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func incomingOfferCard(_ offer: GiroRideOfferDTO) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 14) {
+            Capsule()
+                .fill(Color.white.opacity(0.18))
+                .frame(width: 38, height: 4)
+                .frame(maxWidth: .infinity)
+
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("NOVA CORRIDA")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Color(red: 0.25, green: 0.90, blue: 0.45))
+                        .font(.giro(11.5, weight: .bold))
+                        .foregroundStyle(GiroColors.accent)
                     Text(offer.storeName)
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(.white)
+                        .font(.giro(19, weight: .heavy))
+                        .foregroundStyle(GiroColors.textPrimary)
                 }
                 Spacer()
-                Text(formatCurrency(offer.value))
-                    .font(.title3.weight(.heavy))
-                    .foregroundStyle(Color(red: 0.25, green: 0.90, blue: 0.45))
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(formatCurrency(offer.value))
+                        .font(.giro(20, weight: .heavy))
+                        .foregroundStyle(GiroColors.accent)
+                    Text("\(String(format: "%.1f", offer.km)) km · \(offer.payment)")
+                        .font(.giro(12, weight: .semibold))
+                        .foregroundStyle(GiroColors.textSecondary)
+                }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Retirada: \(offer.pickupAddr)", systemImage: "bag.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(2)
-                Label("Entrega: \(offer.dropoffAddr)", systemImage: "mappin.and.ellipse")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.78))
-                    .lineLimit(2)
-                Text("\(String(format: "%.1f", offer.km)) km • \(offer.payment)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.65))
+            VStack(alignment: .leading, spacing: 10) {
+                rideAddressRow(assetName: "illo_store", label: "RETIRADA", address: offer.pickupAddr, isPrimary: true)
+                rideAddressRow(assetName: "illo_pin", label: "ENTREGA", address: offer.dropoffAddr, isPrimary: false)
             }
 
             if let rideError {
                 Text(rideError)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .font(.giro(12.5, weight: .semibold))
+                    .foregroundStyle(GiroColors.danger)
             }
 
             HStack(spacing: 10) {
-                Button {
+                GiroSecondaryButton(title: "Recusar") {
                     declineOffer(offer)
-                } label: {
-                    Text("Recusar")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .disabled(isProcessingRideAction)
 
@@ -323,58 +426,67 @@ struct DriverMainView: View {
                 }
             }
         }
-        .padding(18)
-        .background(Color(red: 0.09, green: 0.11, blue: 0.09).opacity(0.96), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 18)
+        .background(Color(hex: 0x0E110E).opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color(red: 0.25, green: 0.90, blue: 0.45).opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(GiroColors.accent.opacity(0.42), lineWidth: 1)
         )
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .shadow(color: .black.opacity(0.6), radius: 24, y: 8)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 14)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     @ViewBuilder
     private func activeRideCard(_ ride: GiroRideOfferDTO) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 14) {
+            Capsule()
+                .fill(Color.white.opacity(0.18))
+                .frame(width: 38, height: 4)
+                .frame(maxWidth: .infinity)
+
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(rideStage == "accepted" ? "INDO PARA RETIRADA" : (rideStage == "arrived" ? "NA LOJA" : "EM ENTREGA"))
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(Color(red: 0.25, green: 0.90, blue: 0.45))
-                    Text("\(ride.storeName) • \(ride.clientName)")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(.white)
+                        .font(.giro(11.5, weight: .bold))
+                        .foregroundStyle(GiroColors.accent)
+                    Text("\(ride.storeName) · \(ride.clientName)")
+                        .font(.giro(18, weight: .heavy))
+                        .foregroundStyle(GiroColors.textPrimary)
                 }
                 Spacer()
                 Text(formatCurrency(ride.value))
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(.white)
+                    .font(.giro(17, weight: .heavy))
+                    .foregroundStyle(GiroColors.accent)
             }
 
-            Text(rideStage == "accepted" ? ride.pickupAddr : ride.dropoffAddr)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.85))
-                .lineLimit(2)
-
-            if ride.storeName.lowercased().contains("teste"), let testCode = ride.code {
-                Text("Código da corrida teste: \(testCode)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.70))
-            }
+            rideAddressRow(
+                assetName: rideStage == "accepted" ? "illo_store" : "illo_pin",
+                label: rideStage == "accepted" ? "RETIRADA" : "ENTREGA",
+                address: rideStage == "accepted" ? ride.pickupAddr : ride.dropoffAddr,
+                isPrimary: true
+            )
 
             if rideStage == "started" {
                 TextField("Código de 4 dígitos do cliente", text: $confirmationCodeInput)
+                    .font(.giro(15, weight: .semibold))
                     .keyboardType(.numberPad)
-                    .padding(12)
-                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 48)
+                    .background(GiroColors.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(GiroColors.hairline, lineWidth: 1))
+                    .foregroundStyle(GiroColors.textPrimary)
             }
 
             if let rideError {
                 Text(rideError)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.red)
+                    .font(.giro(12.5, weight: .semibold))
+                    .foregroundStyle(GiroColors.danger)
             }
 
             if rideStage == "accepted" {
@@ -391,14 +503,18 @@ struct DriverMainView: View {
                 }
             }
         }
-        .padding(18)
-        .background(Color(red: 0.09, green: 0.11, blue: 0.09).opacity(0.96), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 18)
+        .background(Color(hex: 0x0E110E).opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(GiroColors.borderStrong, lineWidth: 1)
         )
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .shadow(color: .black.opacity(0.6), radius: 24, y: 8)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 14)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -409,7 +525,8 @@ struct DriverMainView: View {
                 destinationCoordinate: activeRide != nil
                     ? (rideStage == "accepted" ? activeRide?.pickupCoordinate : activeRide?.dropoffCoordinate)
                     : incomingOffer?.pickupCoordinate,
-                interactive: true
+                interactive: true,
+                followDriver: isOnline || activeRide != nil
             )
             .ignoresSafeArea(edges: .top)
 

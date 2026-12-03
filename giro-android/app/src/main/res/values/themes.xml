@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.GIRO" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#080A08</item>
+        <item name="android:statusBarColor">#080A08</item>
+        <item name="android:navigationBarColor">#0B0E0B</item>
+    </style>
+</resources>

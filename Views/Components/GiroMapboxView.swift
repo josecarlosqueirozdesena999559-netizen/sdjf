@@ -22,6 +22,7 @@ struct GiroMapboxView: UIViewRepresentable {
     var showOriginMarker: Bool = true
     var animateInitialZoom: Bool = true
     var isSearching: Bool = false
+    var followDriver: Bool = false
 
     private static let sharedProcessPool = WKProcessPool()
 
@@ -46,6 +47,7 @@ struct GiroMapboxView: UIViewRepresentable {
         let initial = coordinate ?? GiroMapboxConfig.defaultCoordinate
         context.coordinator.lastCoordinate = initial
         context.coordinator.lastSearching = isSearching
+        context.coordinator.lastFollowDriver = followDriver
         context.coordinator.lastDestinationCoordinate = destinationCoordinate
         context.coordinator.lastDestinationQuery = destinationQuery
 
@@ -57,6 +59,7 @@ struct GiroMapboxView: UIViewRepresentable {
                 interactive: interactive,
                 showOriginMarker: showOriginMarker,
                 animateInitialZoom: animateInitialZoom,
+                followDriver: followDriver,
                 apiBaseUrl: apiBase
             ),
             baseURL: URL(string: "https://api.mapbox.com")
@@ -67,6 +70,7 @@ struct GiroMapboxView: UIViewRepresentable {
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.pendingCoordinate = coordinate
         context.coordinator.pendingSearching = isSearching
+        context.coordinator.pendingFollowDriver = followDriver
         context.coordinator.pendingDestinationCoordinate = destinationCoordinate
         context.coordinator.pendingDestinationQuery = destinationQuery
 
@@ -80,11 +84,13 @@ struct GiroMapboxView: UIViewRepresentable {
         var lastDestinationCoordinate: CLLocationCoordinate2D?
         var lastDestinationQuery: String?
         var lastSearching: Bool = false
+        var lastFollowDriver: Bool = false
 
         var pendingCoordinate: CLLocationCoordinate2D?
         var pendingDestinationCoordinate: CLLocationCoordinate2D?
         var pendingDestinationQuery: String?
         var pendingSearching: Bool = false
+        var pendingFollowDriver: Bool = false
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             didFinishNavigation = true
@@ -92,6 +98,13 @@ struct GiroMapboxView: UIViewRepresentable {
         }
 
         func flushUpdates(to webView: WKWebView, force: Bool = false) {
+            if force || lastFollowDriver != pendingFollowDriver {
+                lastFollowDriver = pendingFollowDriver
+                let followVal = pendingFollowDriver ? "true" : "false"
+                let jsFollow = "window.__giroPendingFollowDriver = \(followVal); window.giroSetFollowDriver && window.giroSetFollowDriver(\(followVal));"
+                webView.evaluateJavaScript(jsFollow, completionHandler: nil)
+            }
+
             if force || lastSearching != pendingSearching {
                 lastSearching = pendingSearching
                 let val = pendingSearching ? "true" : "false"
@@ -104,8 +117,8 @@ struct GiroMapboxView: UIViewRepresentable {
                 if force {
                     moved = true
                 } else if let last = lastCoordinate {
-                    moved = abs(last.latitude - target.latitude) >= 0.0001 ||
-                            abs(last.longitude - target.longitude) >= 0.0001
+                    moved = abs(last.latitude - target.latitude) >= 0.000035 ||
+                            abs(last.longitude - target.longitude) >= 0.000035
                 } else {
                     moved = true
                 }
@@ -165,17 +178,19 @@ struct GiroMapboxView: UIViewRepresentable {
         interactive: Bool,
         showOriginMarker: Bool,
         animateInitialZoom: Bool,
+        followDriver: Bool,
         apiBaseUrl: String
     ) -> String {
         let token = GiroMapboxConfig.accessToken
         let style = GiroMapboxConfig.styleURL
         let interactiveFlag = interactive ? "true" : "false"
         let showPinFlag = showOriginMarker ? "true" : "false"
-        // Start directly near target street zoom so map + 3D buildings render immediately with no slow zoom-out delay
-        let startZoom = animateInitialZoom ? "14.8" : "16.0"
-        let startPitch = animateInitialZoom ? "36" : "54"
-        let startBearing = animateInitialZoom ? "-8" : "-16"
+        // Start close to street level and animate into deep 3D perspective when map loads
+        let startZoom = animateInitialZoom ? "16.6" : "16.4"
+        let startPitch = animateInitialZoom ? "48" : "58"
+        let startBearing = animateInitialZoom ? "-10" : "-16"
         let animateFlag = animateInitialZoom ? "true" : "false"
+        let followFlag = followDriver ? "true" : "false"
         let safeApiBase = apiBaseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
         return """
@@ -272,6 +287,8 @@ struct GiroMapboxView: UIViewRepresentable {
               mapboxgl.accessToken = token;
 
               let currentCenter = window.__giroPendingCenter || [\(lng), \(lat)];
+              let currentHeading = -16;
+              let followDriverMode = typeof window.__giroPendingFollowDriver === "boolean" ? window.__giroPendingFollowDriver : \(followFlag);
               let mapLoaded = false;
               let pendingCenter = window.__giroPendingCenter || null;
               let pendingSearching = typeof window.__giroPendingSearching === "boolean" ? window.__giroPendingSearching : null;
@@ -471,42 +488,84 @@ struct GiroMapboxView: UIViewRepresentable {
                 }
                 startRouteArrowAnimation(fullCoords);
 
-                const bounds = new mapboxgl.LngLatBounds();
-                fullCoords.forEach(c => bounds.extend(c));
-                map.fitBounds(bounds, {
-                  padding: { top: 80, bottom: 260, left: 44, right: 44 },
-                  maxZoom: 16.8,
-                  pitch: 52,
-                  bearing: -12,
-                  duration: 750
-                });
+                if (followDriverMode) {
+                  if (fullCoords.length >= 2 && haversineKm(fullCoords[0], fullCoords[1]) > 0.002) {
+                    currentHeading = compassBearing(fullCoords[0], fullCoords[1]);
+                  }
+                  map.easeTo({
+                    center: currentCenter,
+                    zoom: 18.3,
+                    pitch: 66,
+                    bearing: currentHeading,
+                    padding: { top: 210, bottom: 260, left: 20, right: 20 },
+                    duration: 950,
+                    essential: true
+                  });
+                } else {
+                  const bounds = new mapboxgl.LngLatBounds();
+                  fullCoords.forEach(c => bounds.extend(c));
+                  map.fitBounds(bounds, {
+                    padding: { top: 80, bottom: 260, left: 44, right: 44 },
+                    maxZoom: 17.2,
+                    pitch: 58,
+                    bearing: -14,
+                    duration: 800
+                  });
+                }
               }
 
               function moveCameraFast(target) {
                 const distKm = haversineKm(currentCenter, target);
+                if (distKm > 0.003 && distKm < 5) {
+                  currentHeading = compassBearing(currentCenter, target);
+                }
                 currentCenter = target;
                 if (originMarker) originMarker.setLngLat(currentCenter);
                 if (radarMarker) radarMarker.setLngLat(currentCenter);
-                if (destMarker) return;
+                if (destMarker && !followDriverMode) return;
+
+                const targetZoom = followDriverMode ? (destMarker ? 18.3 : 17.9) : 17.4;
+                const targetPitch = followDriverMode ? 66 : 60;
+                const targetPadding = (followDriverMode && destMarker)
+                  ? { top: 210, bottom: 260, left: 20, right: 20 }
+                  : { top: 60, bottom: 160, left: 16, right: 16 };
 
                 if (distKm > 1.5) {
                   map.jumpTo({
                     center: currentCenter,
-                    zoom: 16.2,
-                    pitch: 54,
-                    bearing: -16
+                    zoom: targetZoom,
+                    pitch: targetPitch,
+                    bearing: currentHeading,
+                    padding: targetPadding
                   });
                 } else {
                   map.easeTo({
                     center: currentCenter,
-                    zoom: 16.2,
-                    pitch: 54,
-                    bearing: -16,
-                    duration: 550,
+                    zoom: targetZoom,
+                    pitch: targetPitch,
+                    bearing: currentHeading,
+                    padding: targetPadding,
+                    duration: 720,
                     essential: true
                   });
                 }
               }
+
+              window.giroSetFollowDriver = function(active) {
+                followDriverMode = !!active;
+                if (!mapLoaded) return;
+                if (followDriverMode) {
+                  map.easeTo({
+                    center: currentCenter,
+                    zoom: destMarker ? 18.3 : 17.9,
+                    pitch: 66,
+                    bearing: currentHeading,
+                    padding: destMarker ? { top: 210, bottom: 260, left: 20, right: 20 } : { top: 60, bottom: 160, left: 16, right: 16 },
+                    duration: 850,
+                    essential: true
+                  });
+                }
+              };
 
               window.giroClearRoute = function() {
                 pendingDestCoords = null;
@@ -606,12 +665,12 @@ struct GiroMapboxView: UIViewRepresentable {
                     "source-layer": "building",
                     filter: ["==", "extrude", "true"],
                     type: "fill-extrusion",
-                    minzoom: 13,
+                    minzoom: 12,
                     paint: {
-                      "fill-extrusion-color": "#202938",
-                      "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 13, 0, 14.5, ["get", "height"]],
-                      "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 13, 0, 14.5, ["get", "min_height"]],
-                      "fill-extrusion-opacity": 0.85
+                      "fill-extrusion-color": "#243042",
+                      "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 12.5, 0, 14.8, ["get", "height"]],
+                      "fill-extrusion-base": ["interpolate", ["linear"], ["zoom"], 12.5, 0, 14.8, ["get", "min_height"]],
+                      "fill-extrusion-opacity": 0.90
                     }
                   }, labelLayerId);
                 }
@@ -663,10 +722,10 @@ struct GiroMapboxView: UIViewRepresentable {
                 } else if (\(animateFlag)) {
                   map.easeTo({
                     center: currentCenter,
-                    zoom: 16.2,
-                    pitch: 54,
-                    bearing: -16,
-                    duration: 550,
+                    zoom: followDriverMode ? 17.9 : 17.4,
+                    pitch: followDriverMode ? 66 : 60,
+                    bearing: currentHeading,
+                    duration: 850,
                     essential: true
                   });
                 }

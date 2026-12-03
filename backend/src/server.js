@@ -858,44 +858,6 @@ function createAndBroadcastDelivery(payload = {}, storeSocketId = null) {
   return delivery;
 }
 
-app.post('/api/admin/test-ride', async (req, res) => {
-  try {
-    pruneStaleHttpDrivers();
-    const drivers = Array.from(onlineDrivers.values()).filter((d) => !d.busy);
-    const firstDriver = drivers[0];
-    const baseLat = firstDriver ? firstDriver.lat : -6.0462;
-    const baseLng = firstDriver ? firstDriver.lng : -38.4586;
-
-    const delivery = createAndBroadcastDelivery({
-      storeName: req.body?.storeName || 'Padaria Central (Corrida Teste)',
-      clientName: req.body?.clientName || 'Cliente Teste GIRO',
-      clientWhatsapp: '88999990000',
-      pickupAddr: req.body?.pickupAddr || 'Centro — Ponto de Retirada Teste',
-      dropoffAddr: req.body?.dropoffAddr || 'Rua Coronel Porto, 140',
-      pickup: [baseLng, baseLat],
-      dropoff: [baseLng + 0.0055, baseLat + 0.0042],
-      km: 1.2,
-      value: 6.5,
-      payment: 'Pix'
-    });
-
-    drivers.forEach((driver) => {
-      if (driver.socketId) {
-        io.to(driver.socketId).emit('delivery:offer', delivery);
-      }
-    });
-
-    res.json({
-      ok: true,
-      delivery,
-      notifiedDrivers: drivers.length,
-      drivers: drivers.map((d) => ({ id: d.driverId, name: d.name, transport: d.transport || 'socket' }))
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
 app.post('/api/driver/online', async (req, res) => {
   const { driverId, name, bikeModel, bikePhoto, lat, lng, rating } = req.body || {};
   const id = String(driverId || '').trim();

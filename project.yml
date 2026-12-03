@@ -45,8 +45,11 @@ targets:
         NSCameraUsageDescription: "O GIRO utiliza a câmera para reconhecimento facial, foto da bicicleta e comprovante de entrega."
         NSPhotoLibraryUsageDescription: "O Entrega Leve acessa sua biblioteca de fotos para escolher a imagem do perfil ou do veículo."
         NSMicrophoneUsageDescription: "O Entrega Leve utiliza o microfone para mensagens de voz durante o atendimento."
-        NSLocationWhenInUseUsageDescription: "O Entrega Leve utiliza sua localização para identificar sua rua real e calcular entregas próximas."
+        NSLocationWhenInUseUsageDescription: "O GIRO utiliza sua localização para identificar sua rua real, calcular entregas próximas e guiar sua rota."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "O GIRO utiliza sua localização em segundo plano enquanto você estiver disponível para receber chamadas de entregas."
         NSContactsUsageDescription: "O Entrega Leve acessa seus contatos para facilitar o envio para destinatários salvos."
+        UIBackgroundModes:
+          - location
         LSApplicationQueriesSchemes:
           - googlegmail
         UIAppFonts:
