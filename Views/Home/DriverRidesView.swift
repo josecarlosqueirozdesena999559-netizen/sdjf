@@ -42,61 +42,7 @@ struct DriverRidesView: View {
     @State private var filter: DriverRideFilter = .all
     @State private var selectedRide: DriverRideRecord?
 
-    // Only rides completed or cancelled after driver accepted/confirmed
-    private let rides: [DriverRideRecord] = [
-        DriverRideRecord(
-            id: UUID(),
-            code: "4829",
-            storeName: "Padaria Central",
-            pickupAddress: "Av. Paulista, 1374",
-            clientName: "Fernanda Oliveira",
-            dropoffAddress: "Rua Coronel Porto, 140",
-            distanceKm: 1.2,
-            value: 5.50,
-            payment: "Pix",
-            dateText: "Hoje · 18:15",
-            status: .completed
-        ),
-        DriverRideRecord(
-            id: UUID(),
-            code: "7314",
-            storeName: "Farmácia Vida",
-            pickupAddress: "Rua São Vicente, 298",
-            clientName: "Camila Rodrigues",
-            dropoffAddress: "Av. Central, 320",
-            distanceKm: 1.8,
-            value: 6.50,
-            payment: "Dinheiro",
-            dateText: "Hoje · 16:40",
-            status: .completed
-        ),
-        DriverRideRecord(
-            id: UUID(),
-            code: "9205",
-            storeName: "Café da Praça",
-            pickupAddress: "Praça da Matriz, 44",
-            clientName: "Rafael Mendes",
-            dropoffAddress: "Rua São Judas Tadeu, 210",
-            distanceKm: 0.9,
-            value: 0.00,
-            payment: "Pix",
-            dateText: "Hoje · 14:10",
-            status: .cancelledByUser
-        ),
-        DriverRideRecord(
-            id: UUID(),
-            code: "6180",
-            storeName: "Mercado Bom Preço",
-            pickupAddress: "Rua Cosme Carlos, 88",
-            clientName: "Lucas Andrade",
-            dropoffAddress: "Rua Padre Cícero, 512",
-            distanceKm: 2.1,
-            value: 0.00,
-            payment: "Pix",
-            dateText: "Ontem · 19:05",
-            status: .cancelledByDriver
-        )
-    ]
+    @State private var rides: [DriverRideRecord] = []
 
     private var filteredRides: [DriverRideRecord] {
         switch filter {
@@ -207,9 +153,24 @@ struct DriverRidesView: View {
             .padding(.bottom, 32)
         }
         .background(GiroColors.background.ignoresSafeArea())
+        .task { await loadRides() }
         .sheet(item: $selectedRide) { ride in
             DriverRideDetailSheet(ride: ride)
                 .preferredColorScheme(.dark)
+        }
+    }
+
+    private func loadRides() async {
+        let remote = await GiroBackendService.shared.fetchMyDeliveries()
+        rides = remote.map { item in
+            let status: DriverRideStatus = item.status == "delivered" ? .completed : (item.status == "cancelled_by_driver" ? .cancelledByDriver : .cancelledByUser)
+            return DriverRideRecord(
+                id: UUID(uuidString: item.deliveryId) ?? UUID(), code: item.code ?? "",
+                storeName: item.storeName, pickupAddress: item.pickupAddr,
+                clientName: item.clientName, dropoffAddress: item.dropoffAddr,
+                distanceKm: item.km, value: item.value, payment: item.payment,
+                dateText: Date().formatted(date: .abbreviated, time: .shortened), status: status
+            )
         }
     }
 

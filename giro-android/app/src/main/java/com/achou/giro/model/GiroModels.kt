@@ -102,6 +102,7 @@ data class LocalAccount(
     val rejectionReason: String? = null,
     val blockedUntilIso: String? = null,
     val backendUserId: Int? = null,
+    val rating: Double? = null,
     val bikePhotoBase64: String? = null,
     val facialPhotoBase64: String? = null
 ) {
@@ -155,7 +156,8 @@ data class BackendUserDto(
     val bikeColor: String?,
     val verificationStatus: String?,
     val rejectionReason: String?,
-    val blockedUntil: String?
+    val blockedUntil: String?,
+    val rating: Double?
 )
 
 sealed class RegisterResult {

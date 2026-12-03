@@ -517,7 +517,7 @@ private fun DriverProfileScreen(vm: GiroAppViewModel) {
                 Text(acc?.name ?: "Ciclista GIRO", style = giroTextStyle(20f, FontWeight.ExtraBold, GiroColors.TextPrimary))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.Star, contentDescription = null, tint = GiroColors.StarYellow, modifier = Modifier.size(15.dp))
-                    Text("4,9 · 5 avaliações", style = giroTextStyle(13.5f, FontWeight.SemiBold, GiroColors.TextSecondary))
+                    Text(acc?.rating?.let { String.format(Locale.getDefault(), "%.1f", it) } ?: "No ratings yet", style = giroTextStyle(13.5f, FontWeight.SemiBold, GiroColors.TextSecondary))
                 }
                 Text(
                     listOfNotNull(acc?.bikeType, acc?.bikeColor).joinToString(" · ").ifBlank { "Bicicleta urbana" },

@@ -14,12 +14,10 @@ struct DriverProfileView: View {
     private let photoStorageKey = "giro_driver_avatar_jpeg_v1"
 
     private var displayName: String {
-        auth.authenticatedAccount?.name ?? "Mateus Silva"
+        auth.authenticatedAccount?.name ?? "Ciclista GIRO"
     }
 
-    private var bikeModel: String {
-        UserDefaults.standard.string(forKey: "giro_driver_bike_model_v1") ?? "Bicicleta urbana"
-    }
+    private var bikeModel: String { auth.authenticatedAccount?.bikeType ?? "Bicicleta cadastrada" }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -74,7 +72,7 @@ struct DriverProfileView: View {
                             Image(systemName: "star.fill")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Color(hex: 0xFFC53D))
-                            Text("4,9 · 5 avaliações")
+                            Text(auth.authenticatedAccount?.rating.map { String(format: "%.1f", $0) } ?? "No ratings yet")
                                 .font(.giro(13.5, weight: .semibold))
                                 .foregroundStyle(GiroColors.textSecondary)
                         }
@@ -154,7 +152,6 @@ struct DriverProfileView: View {
         }
         .background(GiroColors.background.ignoresSafeArea())
         .onAppear {
-            loadSavedAvatar()
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
@@ -162,9 +159,6 @@ struct DriverProfileView: View {
                 if let data = try? await newItem.loadTransferable(type: Data.self),
                    let uiImage = UIImage(data: data) {
                     let compressed = uiImage.jpegData(compressionQuality: 0.78)
-                    if let compressed {
-                        UserDefaults.standard.set(compressed, forKey: photoStorageKey)
-                    }
                     await MainActor.run {
                         profileImage = uiImage
                     }
@@ -184,8 +178,7 @@ struct DriverProfileView: View {
         .alert("Excluir sua conta?", isPresented: $showDeleteConfirm) {
             Button("Cancelar", role: .cancel) {}
             Button("Excluir conta", role: .destructive) {
-                UserDefaults.standard.removeObject(forKey: photoStorageKey)
-                UserDefaults.standard.removeObject(forKey: "giro_driver_bike_model_v1")
+
                 auth.deleteCurrentAccount()
             }
         } message: {
@@ -193,12 +186,6 @@ struct DriverProfileView: View {
         }
     }
 
-    private func loadSavedAvatar() {
-        if let data = UserDefaults.standard.data(forKey: photoStorageKey),
-           let uiImage = UIImage(data: data) {
-            profileImage = uiImage
-        }
-    }
 
     private func profileMenuRow(assetIcon: String, title: String, subtitle: String) -> some View {
         HStack(spacing: 14) {
@@ -339,7 +326,7 @@ private struct DriverEditProfileSheet: View {
                     auth.updateCurrentName(cleanName)
                 }
                 if !cleanBike.isEmpty {
-                    UserDefaults.standard.set(cleanBike, forKey: "giro_driver_bike_model_v1")
+                    auth.updateDriverProfile(name: auth.authenticatedAccount?.name ?? "", bikeModel: cleanBike)
                 }
                 dismiss()
             }
@@ -350,17 +337,14 @@ private struct DriverEditProfileSheet: View {
         .background(GiroColors.background.ignoresSafeArea())
         .dismissKeyboardOnTap()
         .onAppear {
-            name = auth.authenticatedAccount?.name ?? "Mateus Silva"
-            bike = UserDefaults.standard.string(forKey: "giro_driver_bike_model_v1") ?? "Bicicleta urbana"
+            name = auth.authenticatedAccount?.name ?? "Ciclista GIRO"
+            bike = auth.authenticatedAccount?.bikeType ?? ""
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self),
                    let uiImage = UIImage(data: data) {
-                    if let compressed = uiImage.jpegData(compressionQuality: 0.78) {
-                        UserDefaults.standard.set(compressed, forKey: photoStorageKey)
-                    }
                     await MainActor.run {
                         profileImage = uiImage
                     }

@@ -120,6 +120,7 @@ struct GiroLocalAccount: Codable, Identifiable {
     var rejectionReason: String?
     var blockedUntil: Date?
     var backendUserId: Int?
+    var rating: Double?
 
     init(
         id: UUID,
@@ -138,7 +139,8 @@ struct GiroLocalAccount: Codable, Identifiable {
         verificationStatus: GiroVerificationStatus = .approved,
         rejectionReason: String? = nil,
         blockedUntil: Date? = nil,
-        backendUserId: Int? = nil
+        backendUserId: Int? = nil,
+        rating: Double? = nil
     ) {
         self.id = id
         self.role = role
@@ -157,6 +159,7 @@ struct GiroLocalAccount: Codable, Identifiable {
         self.rejectionReason = rejectionReason
         self.blockedUntil = blockedUntil
         self.backendUserId = backendUserId
+        self.rating = rating
     }
 
     private enum CodingKeys: String, CodingKey {

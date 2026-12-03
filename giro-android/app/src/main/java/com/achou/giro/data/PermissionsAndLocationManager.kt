@@ -36,7 +36,7 @@ class PermissionsAndLocationManager(private val context: Context) {
 
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
-    private val _userCoordinate = MutableStateFlow<GeoPoint?>(loadCachedCoordinate())
+    private val _userCoordinate = MutableStateFlow<GeoPoint?>(null)
     val userCoordinate: StateFlow<GeoPoint?> = _userCoordinate.asStateFlow()
 
     private var trackingActive = false
@@ -53,6 +53,7 @@ class PermissionsAndLocationManager(private val context: Context) {
     }
 
     init {
+        prefs.edit().remove(cachedLatKey).remove(cachedLngKey).apply()
         ensureNotificationChannels()
         if (isLocationGranted()) {
             pullLastKnownLocation()
@@ -67,10 +68,6 @@ class PermissionsAndLocationManager(private val context: Context) {
     }
 
     private fun saveAndEmit(lat: Double, lng: Double) {
-        prefs.edit()
-            .putLong(cachedLatKey, java.lang.Double.doubleToRawLongBits(lat))
-            .putLong(cachedLngKey, java.lang.Double.doubleToRawLongBits(lng))
-            .apply()
         _userCoordinate.value = GeoPoint(lat, lng)
     }
 

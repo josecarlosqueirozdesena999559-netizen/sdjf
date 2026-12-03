@@ -154,19 +154,12 @@ struct StoreProfileView: View {
         }
         .background(GiroColors.background.ignoresSafeArea())
         .onAppear {
-            if let data = UserDefaults.standard.data(forKey: photoStorageKey),
-               let uiImage = UIImage(data: data) {
-                storeImage = uiImage
-            }
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self),
                    let uiImage = UIImage(data: data) {
-                    if let compressed = uiImage.jpegData(compressionQuality: 0.78) {
-                        UserDefaults.standard.set(compressed, forKey: photoStorageKey)
-                    }
                     await MainActor.run {
                         storeImage = uiImage
                     }
@@ -186,7 +179,7 @@ struct StoreProfileView: View {
         .alert("Excluir conta da loja?", isPresented: $showDeleteConfirm) {
             Button("Cancelar", role: .cancel) {}
             Button("Excluir conta", role: .destructive) {
-                UserDefaults.standard.removeObject(forKey: photoStorageKey)
+
                 auth.deleteCurrentAccount()
             }
         } message: {
@@ -357,9 +350,6 @@ private struct StoreEditProfileSheet: View {
             Task {
                 if let data = try? await newItem.loadTransferable(type: Data.self),
                    let uiImage = UIImage(data: data) {
-                    if let compressed = uiImage.jpegData(compressionQuality: 0.78) {
-                        UserDefaults.standard.set(compressed, forKey: photoStorageKey)
-                    }
                     await MainActor.run {
                         storeImage = uiImage
                     }

@@ -76,6 +76,7 @@ struct StoreMainView: View {
             }
         }
         .background(GiroColors.background.ignoresSafeArea())
+        .task { await storeVM.refreshFromServer() }
     }
 
     private var activeRouteQuery: String? {

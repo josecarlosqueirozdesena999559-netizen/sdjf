@@ -16,6 +16,7 @@ struct GiroRideOfferDTO: Decodable, Identifiable, Equatable {
     let value: Double
     let payment: String
     let status: String
+    let driver: GiroBackendDriverDTO?
 
     var id: String { deliveryId }
 
@@ -28,6 +29,13 @@ struct GiroRideOfferDTO: Decodable, Identifiable, Equatable {
         guard dropoff.count >= 2 else { return nil }
         return CLLocationCoordinate2D(latitude: dropoff[1], longitude: dropoff[0])
     }
+}
+
+struct GiroBackendDriverDTO: Decodable, Equatable {
+    let name: String?
+    let bikeModel: String?
+    let rating: String?
+    let ratingCount: Int?
 }
 
 struct GiroBackendUserDTO: Decodable {
@@ -44,6 +52,7 @@ struct GiroBackendUserDTO: Decodable {
     let verification_status: String?
     let rejection_reason: String?
     let blocked_until: String?
+    let rating: Double?
 }
 
 enum GiroBackendRegistrationResult {
@@ -57,6 +66,7 @@ final class GiroBackendService {
     static let shared = GiroBackendService()
 
     private let session: URLSession
+    private var authToken: String?
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -75,7 +85,7 @@ final class GiroBackendService {
         #if targetEnvironment(simulator)
         return URL(string: "http://localhost:3081")
         #else
-        return URL(string: "https://messaging-socks-thin-grammar.trycloudflare.com")
+        return URL(string: "https://critical-cope-conversation-locate.trycloudflare.com")
         #endif
     }
 
@@ -128,9 +138,11 @@ final class GiroBackendService {
 
             if (200...299).contains(http.statusCode) {
                 struct RegisterResponse: Decodable {
+                    let token: String
                     let user: GiroBackendUserDTO
                 }
                 if let decoded = try? JSONDecoder().decode(RegisterResponse.self, from: data) {
+                    authToken = decoded.token
                     return .synced(decoded.user)
                 }
                 return .offlineOrUnconfigured
@@ -148,19 +160,9 @@ final class GiroBackendService {
 
     func fetchVerificationStatus(userId: Int?, contact: String) async -> GiroBackendUserDTO? {
         guard let base = baseURL else { return nil }
-        var components = URLComponents(url: base.appendingPathComponent("api/auth/status"), resolvingAgainstBaseURL: false)
-        var items: [URLQueryItem] = []
-        if let userId {
-            items.append(URLQueryItem(name: "userId", value: String(userId)))
-        }
-        if !contact.isEmpty {
-            items.append(URLQueryItem(name: "contact", value: contact))
-        }
-        components?.queryItems = items
-
-        guard let url = components?.url else { return nil }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: base.appendingPathComponent("api/auth/status"))
         request.httpMethod = "GET"
+        addAuthorization(to: &request)
 
         do {
             let (data, response) = try await session.data(for: request)
@@ -177,7 +179,7 @@ final class GiroBackendService {
     }
 
     func validateField(type: String, value: String, role: String) async -> String? {
-        guard let base = baseURL else { return nil }
+        guard let base = baseURL else { return "Servidor indisponÃ­vel. ValidaÃ§Ã£o nÃ£o realizada." }
         let endpoint = base.appendingPathComponent("api/auth/validate")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -192,7 +194,7 @@ final class GiroBackendService {
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: payload)
             let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return nil }
+            guard let http = response as? HTTPURLResponse else { return "Resposta invÃ¡lida do servidor. ValidaÃ§Ã£o nÃ£o realizada." }
             if (200...299).contains(http.statusCode) {
                 return nil
             }
@@ -200,9 +202,9 @@ final class GiroBackendService {
                let message = errObj["error"] as? String {
                 return message
             }
-            return nil
+            return "NÃ£o foi possÃ­vel validar no servidor. Tente novamente."
         } catch {
-            return nil
+            return "Sem conexÃ£o com o servidor. ValidaÃ§Ã£o nÃ£o realizada."
         }
     }
 
@@ -226,9 +228,12 @@ final class GiroBackendService {
                 return nil
             }
             struct LoginResponse: Decodable {
+                let token: String
                 let user: GiroBackendUserDTO
             }
-            return try? JSONDecoder().decode(LoginResponse.self, from: data).user
+            guard let decoded = try? JSONDecoder().decode(LoginResponse.self, from: data) else { return nil }
+            authToken = decoded.token
+            return decoded.user
         } catch {
             return nil
         }
@@ -311,6 +316,94 @@ final class GiroBackendService {
         )
     }
 
+    func createStoreDelivery(clientName: String, clientWhatsapp: String, dropoffAddr: String, payment: String) async -> GiroRideOfferDTO? {
+        let payload: [String: Any] = [
+            "clientName": clientName, "clientWhatsapp": clientWhatsapp,
+            "dropoffAddr": dropoffAddr, "payment": payment
+        ]
+        guard let (data, status) = await postJSON(path: "api/store/deliveries", payload: payload),
+              (200...299).contains(status),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let deliveryData = try? JSONSerialization.data(withJSONObject: root["delivery"] ?? [:]) else { return nil }
+        return try? JSONDecoder().decode(GiroRideOfferDTO.self, from: deliveryData)
+    }
+
+    func fetchStoreDelivery(deliveryId: String) async -> GiroRideOfferDTO? {
+        guard let base = baseURL,
+              let encoded = deliveryId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { return nil }
+        var request = URLRequest(url: base.appendingPathComponent("api/store/deliveries/\(encoded)"))
+        request.httpMethod = "GET"
+        addAuthorization(to: &request)
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let deliveryData = try? JSONSerialization.data(withJSONObject: root["delivery"] ?? [:]) else { return nil }
+            return try? JSONDecoder().decode(GiroRideOfferDTO.self, from: deliveryData)
+        } catch { return nil }
+    }
+
+    func cancelStoreDelivery(deliveryId: String) async {
+        _ = await postJSON(path: "api/store/deliveries/\(deliveryId)/cancel", payload: [:])
+    }
+
+    func fetchMyDeliveries() async -> [GiroRideOfferDTO] {
+        guard let base = baseURL else { return [] }
+        var request = URLRequest(url: base.appendingPathComponent("api/deliveries/mine"))
+        request.httpMethod = "GET"
+        addAuthorization(to: &request)
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rawList = root["deliveries"] as? [[String: Any]] else { return [] }
+            return rawList.compactMap { item in
+                guard let row = try? JSONSerialization.data(withJSONObject: item) else { return nil }
+                return try? JSONDecoder().decode(GiroRideOfferDTO.self, from: row)
+            }
+        } catch { return [] }
+    }
+
+    func updateProfile(name: String, storeName: String?, storeAddress: String?, bikeModel: String?) async -> GiroBackendUserDTO? {
+        guard let base = baseURL else { return nil }
+        var request = URLRequest(url: base.appendingPathComponent("api/profile"))
+        request.httpMethod = "PATCH"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        addAuthorization(to: &request)
+        let payload: [String: Any] = ["name": name, "storeName": storeName ?? "", "storeAddress": storeAddress ?? "", "bikeModel": bikeModel ?? ""]
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
+            struct ProfileResponse: Decodable { let user: GiroBackendUserDTO }
+            return try? JSONDecoder().decode(ProfileResponse.self, from: data).user
+        } catch { return nil }
+    }
+
+    func changePassword(current: String, next: String) async -> String? {
+        guard let (data, status) = await postJSON(path: "api/auth/change-password", payload: ["currentPassword": current, "newPassword": next]) else {
+            return "Server unavailable. Password was not changed."
+        }
+        if (200...299).contains(status) { return nil }
+        return (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? "Password update failed."
+    }
+
+    func rateDelivery(deliveryId: String, stars: Int, note: String = "") async -> Bool {
+        guard let (_, status) = await postJSON(path: "api/ratings", payload: ["deliveryId": deliveryId, "stars": stars, "note": note]) else { return false }
+        return (200...299).contains(status)
+    }
+
+    func deleteAccount() async -> Bool {
+        guard let base = baseURL else { return false }
+        var request = URLRequest(url: base.appendingPathComponent("api/lgpd/me"))
+        request.httpMethod = "DELETE"
+        addAuthorization(to: &request)
+        do {
+            let (_, response) = try await session.data(for: request)
+            return (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
+        } catch { return false }
+    }
+
     func updateDeliveryStage(deliveryId: String, status: String, code: String? = nil) async -> String? {
         var payload: [String: Any] = [
             "deliveryId": deliveryId,
@@ -338,6 +431,7 @@ final class GiroBackendService {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 12
+        addAuthorization(to: &request)
 
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: payload)
@@ -346,6 +440,14 @@ final class GiroBackendService {
             return (data, http.statusCode)
         } catch {
             return nil
+        }
+    }
+
+    func logout() { authToken = nil }
+
+    private func addAuthorization(to request: inout URLRequest) {
+        if let authToken, !authToken.isEmpty {
+            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
         }
     }
 }

@@ -51,19 +51,20 @@ final class StoreDeliveryViewModel: ObservableObject {
     // Active delivery tracking
     @Published var activeDelivery: StoreDeliveryRecord?
     @Published var remainingMetersToStore: Int = 350
-    @Published var riderAverageRating: Double = 4.9
-    @Published var riderRatingsCount: Int = 5
+    @Published var riderAverageRating: Double = 0
+    @Published var riderRatingsCount: Int = 0
     @Published var didRateActiveRider: Bool = false
     @Published var acceptedDriverBikeImage: UIImage?
-    @Published var acceptedDriverBikeModel: String = "Bicicleta urbana"
+    @Published var acceptedDriverBikeModel: String = ""
 
     private let deliveriesKey = "giro_store_deliveries_v1"
     private let riderScoresKey = "giro_store_rider_scores_v1"
     private var lifecycleTask: Task<Void, Never>?
 
     init() {
-        loadDeliveries()
-        loadRiderRatings()
+        UserDefaults.standard.removeObject(forKey: "giro_store_deliveries_v1")
+        UserDefaults.standard.removeObject(forKey: "giro_store_rider_scores_v1")
+        Task { await refreshFromServer() }
     }
 
     var liveDeliveries: [StoreDeliveryRecord] {
@@ -91,124 +92,99 @@ final class StoreDeliveryViewModel: ObservableObject {
         let cleanClient = clientName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanAddress = dropoffAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanClient.isEmpty, !cleanAddress.isEmpty else { return }
-
         GiroKeyboard.dismiss()
         lifecycleTask?.cancel()
-
-        let numericCode = String(Int.random(in: 1000...9999))
-        let cleanPhone = clientWhatsapp.filter(\.isNumber)
-        let nowFormatter = DateFormatter()
-        nowFormatter.dateFormat = "HH:mm"
-
-        let newDelivery = StoreDeliveryRecord(
-            id: UUID(),
-            code: numericCode,
-            clientName: cleanClient,
-            clientWhatsapp: cleanPhone,
-            address: cleanAddress,
-            payment: paymentMethod,
-            value: 6.00,
-            distanceKm: 1.3,
-            riderName: "Mateus Silva",
-            dateText: "Hoje · \(nowFormatter.string(from: Date()))",
-            status: .emRota
-        )
-
-        activeDelivery = newDelivery
-        didRateActiveRider = false
-        remainingMetersToStore = 350
-        acceptedDriverBikeModel = UserDefaults.standard.string(forKey: "giro_driver_bike_model_v1") ?? "Bicicleta urbana"
-        if let pngData = UserDefaults.standard.data(forKey: "giro_driver_bike_photo_png_v1"),
-           let cutout = UIImage(data: pngData) {
-            acceptedDriverBikeImage = cutout
-        } else {
-            acceptedDriverBikeImage = nil
-        }
-
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            phase = .searching
-        }
-
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { phase = .searching }
         lifecycleTask = Task {
-            try? await Task.sleep(nanoseconds: 2_600_000_000)
-            guard !Task.isCancelled else { return }
-
-            deliveries.insert(newDelivery, at: 0)
+            guard let offer = await GiroBackendService.shared.createStoreDelivery(
+                clientName: cleanClient, clientWhatsapp: clientWhatsapp.filter(\.isNumber),
+                dropoffAddr: cleanAddress, payment: paymentMethod
+            ) else {
+                phase = .composing
+                return
+            }
+            let record = Self.record(from: offer)
+            activeDelivery = record
+            didRateActiveRider = false
+            deliveries.insert(record, at: 0)
             saveDeliveries()
-
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                phase = .comingToStore
-            }
-            voice.speak("Seu motorista aceitou a corrida e está a 350 metros de você.")
-
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
-            guard !Task.isCancelled else { return }
-            remainingMetersToStore = 120
-            voice.speak("Seu motorista está a 120 metros de você.")
-
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
-            guard !Task.isCancelled else { return }
-            remainingMetersToStore = 0
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                phase = .arrivedAtStore
-            }
-            voice.speak("Seu motorista acabou de chegar na loja.")
+            await pollActiveDelivery(voice: voice)
         }
+    }
+
+    private func pollActiveDelivery(voice: VoiceNavigator) async {
+        guard let id = activeDelivery?.id.uuidString else { return }
+        while !Task.isCancelled {
+            guard let remote = await GiroBackendService.shared.fetchStoreDelivery(deliveryId: id) else {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                continue
+            }
+            let record = Self.record(from: remote)
+            activeDelivery = record
+            if remote.status != "searching" {
+                riderRatingsCount = remote.driver?.ratingCount ?? 0
+                acceptedDriverBikeModel = remote.driverBikeModel ?? ""
+                riderAverageRating = Double((remote.driverRating ?? "").replacingOccurrences(of: ",", with: ".")) ?? 0
+            }
+            if let idx = deliveries.firstIndex(where: { $0.id == record.id }) { deliveries[idx] = record }
+            switch remote.status {
+            case "accepted": phase = .comingToStore
+            case "arrived": phase = .arrivedAtStore
+            case "out_for_delivery": phase = .outForDelivery
+            case "delivered": phase = .delivered
+            default: phase = .searching
+            }
+            if ["delivered", "cancelled_by_user", "cancelled_by_driver"].contains(remote.status) { break }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+    }
+
+    private static func record(from offer: GiroRideOfferDTO) -> StoreDeliveryRecord {
+        StoreDeliveryRecord(
+            id: UUID(uuidString: offer.deliveryId) ?? UUID(), code: offer.code ?? "",
+            clientName: offer.clientName, clientWhatsapp: offer.clientWhatsapp ?? "",
+            address: offer.dropoffAddr, payment: offer.payment, value: offer.value,
+            distanceKm: offer.km, riderName: offer.driver?.name ?? "", dateText: Date().formatted(date: .abbreviated, time: .shortened),
+            status: offer.status == "delivered" ? .entregue : .emRota
+        )
+    }
+
+    func refreshFromServer() async {
+        let remote = await GiroBackendService.shared.fetchMyDeliveries()
+        deliveries = remote.map(Self.record(from:))
     }
 
     func cancelSearch() {
         lifecycleTask?.cancel()
+        if let id = activeDelivery?.id.uuidString { Task { await GiroBackendService.shared.cancelStoreDelivery(deliveryId: id) } }
         activeDelivery = nil
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            phase = .composing
-        }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { phase = .composing }
     }
 
     func confirmArrivedNow(voice: VoiceNavigator) {
-        lifecycleTask?.cancel()
-        remainingMetersToStore = 0
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            phase = .arrivedAtStore
-        }
-        voice.speak("Seu motorista acabou de chegar na loja.")
+        guard let id = activeDelivery?.id.uuidString else { return }
+        Task { _ = await GiroBackendService.shared.updateDeliveryStage(deliveryId: id, status: "arrived") }
     }
 
     func startDeliveryToCustomer(voice: VoiceNavigator) {
-        lifecycleTask?.cancel()
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            phase = .outForDelivery
-        }
-        voice.speak("Entrega iniciada. Seu motorista saiu para o endereço da cliente.")
-
-        lifecycleTask = Task {
-            try? await Task.sleep(nanoseconds: 7_500_000_000)
-            guard !Task.isCancelled else { return }
-            completeActiveDelivery(voice: voice)
-        }
+        guard let id = activeDelivery?.id.uuidString else { return }
+        Task { _ = await GiroBackendService.shared.updateDeliveryStage(deliveryId: id, status: "started") }
     }
 
     func completeActiveDelivery(voice: VoiceNavigator) {
-        lifecycleTask?.cancel()
-        if let active = activeDelivery,
-           let idx = deliveries.firstIndex(where: { $0.id == active.id }) {
-            deliveries[idx].status = .entregue
-            activeDelivery = deliveries[idx]
-            saveDeliveries()
+        guard let active = activeDelivery else { return }
+        Task {
+            _ = await GiroBackendService.shared.updateDeliveryStage(deliveryId: active.id.uuidString, status: "completed", code: active.code)
+            await refreshFromServer()
         }
-
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            phase = .delivered
-        }
-        let client = activeDelivery?.clientName ?? "a cliente"
-        voice.speak("Sua encomenda foi entregue para \(client).")
     }
 
     func rateActiveRider(stars: Int) {
-        var scores = loadRiderScores()
-        scores.append(max(1, min(5, stars)))
-        UserDefaults.standard.set(scores, forKey: riderScoresKey)
-        applyRiderScores(scores)
-        didRateActiveRider = true
+        guard let id = activeDelivery?.id.uuidString else { return }
+        Task {
+            didRateActiveRider = await GiroBackendService.shared.rateDelivery(deliveryId: id, stars: stars)
+            await refreshFromServer()
+        }
     }
 
     func resetForNewDelivery() {
@@ -233,47 +209,13 @@ final class StoreDeliveryViewModel: ObservableObject {
     }
 
     // MARK: - Persistence
-    private func loadDeliveries() {
-        if let data = UserDefaults.standard.data(forKey: deliveriesKey),
-           let decoded = try? JSONDecoder().decode([StoreDeliveryRecord].self, from: data) {
-            deliveries = decoded
-            return
-        }
-        deliveries = [
-            StoreDeliveryRecord(
-                id: UUID(),
-                code: "2040",
-                clientName: "Camila Rodrigues",
-                clientWhatsapp: "88997412205",
-                address: "Rua Cosme Carlos do Nascimento, 88",
-                payment: "Pix",
-                value: 6.00,
-                distanceKm: 1.4,
-                riderName: "Mateus Silva",
-                dateText: "Hoje · 16:40",
-                status: .entregue
-            )
-        ]
-    }
+    private func loadDeliveries() { deliveries = [] }
 
-    private func saveDeliveries() {
-        if let encoded = try? JSONEncoder().encode(deliveries) {
-            UserDefaults.standard.set(encoded, forKey: deliveriesKey)
-        }
-    }
+    private func saveDeliveries() { UserDefaults.standard.removeObject(forKey: deliveriesKey) }
 
-    private func loadRiderScores() -> [Int] {
-        let saved = UserDefaults.standard.array(forKey: riderScoresKey) as? [Int]
-        return (saved?.isEmpty == false) ? saved! : [5, 5, 5, 4, 5]
-    }
+    private func loadRiderScores() -> [Int] { [] }
 
-    private func loadRiderRatings() {
-        applyRiderScores(loadRiderScores())
-    }
+    private func loadRiderRatings() { riderAverageRating = 0; riderRatingsCount = 0 }
 
-    private func applyRiderScores(_ scores: [Int]) {
-        let sum = scores.reduce(0, +)
-        riderRatingsCount = scores.count
-        riderAverageRating = scores.isEmpty ? 5.0 : Double(sum) / Double(scores.count)
-    }
+    private func applyRiderScores(_ scores: [Int]) { riderRatingsCount = 0; riderAverageRating = 0 }
 }

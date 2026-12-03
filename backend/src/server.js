@@ -467,21 +467,12 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   }
 });
 
-app.get('/api/auth/status', async (req, res) => {
+app.get('/api/auth/status', authMiddleware, async (req, res) => {
   try {
-    const userId = req.query.userId ? Number(req.query.userId) : null;
-    const contact = String(req.query.contact || req.query.email || '').trim().toLowerCase();
-    if (!userId && !contact) {
-      return res.status(400).json({ error: 'Informe userId ou contact.' });
-    }
-    const { rows } = userId
-      ? await pool.query('SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1', [userId])
-      : await pool.query(
-          `SELECT * FROM users
-           WHERE deleted_at IS NULL AND (LOWER(email) = $1 OR LOWER(COALESCE(contact, '')) = $1)
-           ORDER BY created_at DESC LIMIT 1`,
-          [contact]
-        );
+    const { rows } = await pool.query(
+      'SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
+      [req.user.sub]
+    );
     if (!rows.length) return res.status(404).json({ error: 'Cadastro não encontrado.' });
     res.json({ user: serializeUser(rows[0]) });
   } catch (err) {
@@ -643,6 +634,19 @@ app.patch('/api/profile', authMiddleware, async (req, res) => {
   }
 });
 
+app.get('/api/profile', authMiddleware, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT * FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1',
+      [req.user.sub]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Usuário não encontrado.' });
+    return res.json({ user: serializeUser(rows[0]) });
+  } catch {
+    return res.status(500).json({ error: 'Erro ao consultar perfil.' });
+  }
+});
+
 app.post('/api/auth/change-password', authMiddleware, async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
@@ -754,13 +758,25 @@ app.delete('/api/lgpd/me', authMiddleware, async (req, res) => {
 // ============================================================================
 // Ratings API (Server-Side Average)
 // ============================================================================
-app.post('/api/ratings', async (req, res) => {
+app.post('/api/ratings', authMiddleware, async (req, res) => {
   try {
-    const { driverId, stars, note, deliveryId } = req.body || {};
+    const { stars, note, deliveryId } = req.body || {};
     const numStars = Number(stars);
-    if (!driverId || !Number.isInteger(numStars) || numStars < 1 || numStars > 5) {
+    if (!deliveryId || !Number.isInteger(numStars) || numStars < 1 || numStars > 5) {
       return res.status(400).json({ error: 'Nota inválida (use 1 a 5 estrelas).' });
     }
+    const { rows: deliveries } = await pool.query(
+      `SELECT id, driver_id, store_id FROM deliveries WHERE id = $1 AND status = 'delivered' LIMIT 1`,
+      [deliveryId]
+    );
+    const delivery = deliveries[0];
+    if (!delivery || req.user.role !== 'store' || Number(delivery.store_id) !== Number(req.user.sub)) {
+      return res.status(403).json({ error: 'Apenas a loja desta entrega pode avaliÃ¡-la.' });
+    }
+    if (!delivery.driver_id) return res.status(409).json({ error: 'Entrega sem ciclista associado.' });
+    const driverId = String(delivery.driver_id);
+    const prior = await pool.query('SELECT 1 FROM driver_ratings WHERE delivery_id = $1 LIMIT 1', [deliveryId]);
+    if (prior.rowCount) return res.status(409).json({ error: 'Esta entrega jÃ¡ foi avaliada.' });
     await pool.query(
       'INSERT INTO driver_ratings (delivery_id, driver_id, stars, note) VALUES ($1, $2, $3, $4)',
       [deliveryId || null, String(driverId), numStars, String(note || '').slice(0, 200)]
@@ -769,6 +785,7 @@ app.post('/api/ratings', async (req, res) => {
       'SELECT ROUND(AVG(stars)::numeric, 1) AS avg, COUNT(*)::int AS count FROM driver_ratings WHERE driver_id = $1',
       [String(driverId)]
     );
+    await pool.query('UPDATE users SET rating = $2 WHERE id = $1', [Number(driverId), stats.rows[0].avg]);
     res.status(201).json(stats.rows[0]);
   } catch {
     res.status(500).json({ error: 'Erro ao salvar avaliação.' });
@@ -803,13 +820,28 @@ function broadcastOnlineCount() {
   io.emit('drivers:online_count', { count: freeCount });
 }
 
-function createAndBroadcastDelivery(payload = {}, storeSocketId = null) {
+async function createAndBroadcastDelivery(payload = {}, storeSocketId = null) {
   const code = String(payload.code || Math.floor(1000 + Math.random() * 9000))
     .replace(/\D/g, '')
     .slice(0, 4);
-  const deliveryId = `del-${Date.now()}-${Math.floor(Math.random() * 999)}`;
   const pickup = payload.pickup || [-38.4586, -6.0462];
   const dropoff = payload.dropoff || [-38.4556, -6.0432];
+  const { rows } = await pool.query(
+    `INSERT INTO deliveries (
+       confirmation_code, store_id, driver_id, store_name, client_name, client_whatsapp,
+       pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng,
+       distance_km, fare_brl, payment_method, status
+     ) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'searching')
+     RETURNING id, created_at`,
+    [
+      code, payload.storeId || null, String(payload.storeName || 'Loja Parceira'),
+      String(payload.clientName || 'Cliente'), String(payload.clientWhatsapp || '').replace(/\D/g, ''),
+      String(payload.pickupAddr || 'Rua da Loja, Centro'), pickup[1], pickup[0],
+      String(payload.dropoffAddr || 'Endereço da cliente'), dropoff[1], dropoff[0],
+      Number(payload.km || 1.2), Number(payload.value || 6.5), String(payload.payment || 'Pix')
+    ]
+  );
+  const deliveryId = rows[0].id;
 
   const delivery = {
     deliveryId,
@@ -828,38 +860,35 @@ function createAndBroadcastDelivery(payload = {}, storeSocketId = null) {
     storeSocketId,
     driverSocketId: null,
     driverId: null,
-    createdAt: Date.now()
+    createdAt: new Date(rows[0].created_at).getTime()
   };
 
   activeDeliveries.set(deliveryId, delivery);
-
-  pool
-    .query(
-      `INSERT INTO deliveries (confirmation_code, store_name, client_name, client_whatsapp, pickup_address, pickup_lat, pickup_lng, dropoff_address, dropoff_lat, dropoff_lng, distance_km, fare_brl, payment_method, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'searching')`,
-      [
-        code,
-        delivery.storeName,
-        delivery.clientName,
-        delivery.clientWhatsapp,
-        delivery.pickupAddr,
-        pickup[1],
-        pickup[0],
-        delivery.dropoffAddr,
-        dropoff[1],
-        dropoff[0],
-        delivery.km,
-        delivery.value,
-        delivery.payment
-      ]
-    )
-    .catch(() => {});
-
   return delivery;
 }
 
-app.post('/api/store/deliveries', (req, res) => {
+function deliveryFromRow(row) {
+  return {
+    deliveryId: String(row.id),
+    code: row.confirmation_code,
+    storeName: row.store_name,
+    clientName: row.client_name,
+    clientWhatsapp: row.client_whatsapp || '',
+    pickupAddr: row.pickup_address || '',
+    dropoffAddr: row.dropoff_address,
+    pickup: [Number(row.pickup_lng), Number(row.pickup_lat)],
+    dropoff: [Number(row.dropoff_lng), Number(row.dropoff_lat)],
+    km: Number(row.distance_km),
+    value: Number(row.fare_brl),
+    payment: row.payment_method,
+    status: row.status,
+    createdAt: row.created_at ? new Date(row.created_at).getTime() : Date.now()
+  };
+}
+
+app.post('/api/store/deliveries', authMiddleware, async (req, res) => {
   try {
+    if (req.user.role !== 'store') return res.status(403).json({ error: 'Apenas contas de loja podem chamar entregas.' });
     const body = req.body || {};
     const clientName = String(body.clientName || '').trim();
     const dropoffAddr = String(body.dropoffAddr || '').trim();
@@ -870,11 +899,18 @@ app.post('/api/store/deliveries', (req, res) => {
     const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : -6.0462;
     const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : -38.4586;
 
-    const delivery = createAndBroadcastDelivery({
-      storeName: String(body.storeName || 'Loja GIRO').trim(),
+    const { rows: stores } = await pool.query(
+      'SELECT store_name, store_address FROM users WHERE id = $1 AND role = \'store\' AND deleted_at IS NULL',
+      [req.user.sub]
+    );
+    if (!stores.length) return res.status(404).json({ error: 'Loja não encontrada.' });
+
+    const delivery = await createAndBroadcastDelivery({
+      storeId: req.user.sub,
+      storeName: stores[0].store_name || 'Loja GIRO',
       clientName,
       clientWhatsapp: body.clientWhatsapp || '',
-      pickupAddr: String(body.pickupAddr || 'Endereço da loja').trim(),
+      pickupAddr: stores[0].store_address || 'Endereço da loja',
       dropoffAddr,
       pickup: [lng, lat],
       dropoff: body.dropoff || [lng + 0.0055, lat + 0.0042],
@@ -900,49 +936,82 @@ app.post('/api/store/deliveries', (req, res) => {
   }
 });
 
-app.get('/api/store/deliveries/:deliveryId', (req, res) => {
-  const delivery = activeDeliveries.get(String(req.params.deliveryId || '').trim());
-  if (!delivery) return res.status(404).json({ error: 'Entrega não encontrada.' });
-  const liveDriver = delivery.driverId ? onlineDrivers.get(delivery.driverId) : null;
-  const driverPayload = liveDriver
-    ? {
-        id: liveDriver.driverId,
-        name: liveDriver.name,
-        bikeModel: liveDriver.bikeModel,
-        rating: liveDriver.rating || '4,9',
-        lat: liveDriver.lat,
-        lng: liveDriver.lng
-      }
-    : delivery.driver || null;
-
-  return res.json({
-    ok: true,
-    delivery: {
-      ...delivery,
-      driver: driverPayload
-    }
-  });
-});
-
-app.post('/api/store/deliveries/:deliveryId/cancel', (req, res) => {
-  const id = String(req.params.deliveryId || '').trim();
-  const delivery = activeDeliveries.get(id);
-  if (!delivery) return res.json({ ok: true });
-  if (delivery.driverId) {
-    const driver = onlineDrivers.get(delivery.driverId);
-    if (driver) driver.busy = false;
-    broadcastOnlineCount();
+app.get('/api/store/deliveries/:deliveryId', authMiddleware, async (req, res) => {
+  try {
+    if (req.user.role !== 'store') return res.status(403).json({ error: 'Acesso permitido apenas para lojas.' });
+    const { rows } = await pool.query(
+      `SELECT d.*, u.full_name AS driver_name, u.bike_model AS driver_bike_model, u.rating AS driver_rating,
+              COALESCE(rating_totals.rating_count, 0)::int AS driver_rating_count
+       FROM deliveries d LEFT JOIN users u ON u.id = d.driver_id
+       LEFT JOIN LATERAL (SELECT COUNT(*) AS rating_count FROM driver_ratings WHERE driver_id = d.driver_id) rating_totals ON TRUE
+       WHERE d.id = $1 AND d.store_id = $2 LIMIT 1`,
+      [req.params.deliveryId, req.user.sub]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Entrega não encontrada.' });
+    const row = rows[0];
+    const point = row.driver_id ? onlineDrivers.get(String(row.driver_id)) : null;
+    return res.json({ ok: true, delivery: {
+      ...deliveryFromRow(row),
+      driver: row.driver_id ? {
+        id: String(row.driver_id), name: row.driver_name || 'Ciclista GIRO',
+        bikeModel: row.driver_bike_model || 'Bicicleta urbana',
+        rating: String(row.driver_rating || '4.95'), ratingCount: Number(row.driver_rating_count || 0), lat: point?.lat ?? null, lng: point?.lng ?? null
+      } : null
+    } });
+  } catch {
+    return res.status(500).json({ error: 'Erro ao consultar entrega.' });
   }
-  delivery.status = 'cancelled';
-  io.emit('delivery:offer_taken', { deliveryId: id });
-  setTimeout(() => activeDeliveries.delete(id), 15000);
-  return res.json({ ok: true });
 });
 
-app.post('/api/driver/online', async (req, res) => {
-  const { driverId, name, bikeModel, bikePhoto, lat, lng, rating } = req.body || {};
-  const id = String(driverId || '').trim();
-  if (!id) return res.status(400).json({ error: 'driverId obrigatório.' });
+app.post('/api/store/deliveries/:deliveryId/cancel', authMiddleware, async (req, res) => {
+  try {
+    if (req.user.role !== 'store') return res.status(403).json({ error: 'Acesso permitido apenas para lojas.' });
+    const { rows } = await pool.query(
+      `UPDATE deliveries SET status = 'cancelled_by_user', updated_at = NOW()
+       WHERE id = $1 AND store_id = $2 AND status = 'searching' RETURNING id, driver_id`,
+      [req.params.deliveryId, req.user.sub]
+    );
+    if (rows[0]?.driver_id) {
+      const rider = onlineDrivers.get(String(rows[0].driver_id));
+      if (rider) rider.busy = false;
+    }
+    const id = String(req.params.deliveryId);
+    const cached = activeDeliveries.get(id);
+    if (cached) cached.status = 'cancelled_by_user';
+    io.emit('delivery:offer_taken', { deliveryId: id });
+    broadcastOnlineCount();
+    return res.json({ ok: true });
+  } catch {
+    return res.status(500).json({ error: 'Erro ao cancelar entrega.' });
+  }
+});
+
+app.get('/api/deliveries/mine', authMiddleware, async (req, res) => {
+  try {
+    const column = req.user.role === 'store' ? 'd.store_id' : 'd.driver_id';
+    const { rows } = await pool.query(
+      `SELECT d.*, COALESCE(u.full_name, 'Ciclista GIRO') AS driver_name
+       FROM deliveries d LEFT JOIN users u ON u.id = d.driver_id
+       WHERE ${column} = $1 ORDER BY d.created_at DESC LIMIT 250`,
+      [req.user.sub]
+    );
+    return res.json({ deliveries: rows.map((row) => ({ ...deliveryFromRow(row), riderName: row.driver_name })) });
+  } catch {
+    return res.status(500).json({ error: 'Erro ao consultar entregas.' });
+  }
+});
+
+app.post('/api/driver/online', authMiddleware, async (req, res) => {
+  if (!['driver', 'cyclist'].includes(req.user.role)) return res.status(403).json({ error: 'Acesso permitido apenas para ciclistas.' });
+  const { lat, lng } = req.body || {};
+  const id = String(req.user.sub);
+  const { rows: accountRows } = await pool.query(
+    `SELECT full_name, bike_model, verification_status, rating FROM users
+     WHERE id = $1 AND deleted_at IS NULL LIMIT 1`, [req.user.sub]
+  );
+  const account = accountRows[0];
+  if (!account) return res.status(404).json({ error: 'Conta nÃ£o encontrada.' });
+  if (account.verification_status !== 'aprovado') return res.status(403).json({ error: 'Cadastro ainda nÃ£o aprovado.' });
 
   const nLat = Number.isFinite(Number(lat)) ? Number(lat) : -6.0462;
   const nLng = Number.isFinite(Number(lng)) ? Number(lng) : -38.4586;
@@ -951,11 +1020,11 @@ app.post('/api/driver/online', async (req, res) => {
     socketId: onlineDrivers.get(id)?.socketId || null,
     transport: 'http',
     driverId: id,
-    name: String(name || 'Ciclista GIRO'),
-    bikeModel: String(bikeModel || 'Bicicleta urbana'),
-    bikePhoto: typeof bikePhoto === 'string' ? bikePhoto.slice(0, 650000) : '',
+    name: account.full_name || 'Ciclista GIRO',
+    bikeModel: account.bike_model || 'Bicicleta urbana',
+    bikePhoto: '',
     photo: '',
-    rating: rating || '4,9',
+    rating: String(account.rating || '0'),
     lat: nLat,
     lng: nLng,
     busy: onlineDrivers.get(id)?.busy || false,
@@ -965,25 +1034,33 @@ app.post('/api/driver/online', async (req, res) => {
   try {
     await redis.geoadd(REDIS_ONLINE_GEO_KEY, nLng, nLat, id);
   } catch {}
+  await pool.query(
+    `INSERT INTO driver_locations (driver_id, transport_type, lat, lng, geom, is_online, is_available, plate_code, updated_at)
+     VALUES ($1, 'Bicicleta', $2, $3, ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography, TRUE, $4, $5, NOW())
+     ON CONFLICT (driver_id) DO UPDATE SET lat = EXCLUDED.lat, lng = EXCLUDED.lng,
+       geom = EXCLUDED.geom, is_online = TRUE, is_available = EXCLUDED.is_available, updated_at = NOW()`,
+    [Number(req.user.sub), nLat, nLng, !onlineDrivers.get(id)?.busy, `BIKE-${req.user.sub}`]
+  );
   broadcastOnlineCount();
   res.json({ ok: true, driverId: id, onlineDrivers: onlineDrivers.size });
 });
 
-app.post('/api/driver/offline', async (req, res) => {
-  const id = String(req.body?.driverId || '').trim();
+app.post('/api/driver/offline', authMiddleware, async (req, res) => {
+  const id = String(req.user.sub);
   if (id) {
     onlineDrivers.delete(id);
     try {
       await redis.zrem(REDIS_ONLINE_GEO_KEY, id);
     } catch {}
+    await pool.query('UPDATE driver_locations SET is_online = FALSE, is_available = FALSE, updated_at = NOW() WHERE driver_id = $1', [Number(id)]);
     broadcastOnlineCount();
   }
   res.json({ ok: true });
 });
 
-app.get('/api/driver/poll-offer', async (req, res) => {
-  const id = String(req.query.driverId || '').trim();
-  if (!id) return res.status(400).json({ error: 'driverId obrigatório.' });
+app.get('/api/driver/poll-offer', authMiddleware, async (req, res) => {
+  if (!['driver', 'cyclist'].includes(req.user.role)) return res.status(403).json({ error: 'Acesso permitido apenas para ciclistas.' });
+  const id = String(req.user.sub);
 
   const existing = onlineDrivers.get(id);
   if (existing) {
@@ -994,32 +1071,42 @@ app.get('/api/driver/poll-offer', async (req, res) => {
       existing.lat = lat;
       existing.lng = lng;
       redis.geoadd(REDIS_ONLINE_GEO_KEY, lng, lat, id).catch(() => {});
+      pool.query(
+        'UPDATE driver_locations SET lat = $2, lng = $3, geom = ST_SetSRID(ST_MakePoint($3, $2), 4326)::geography, updated_at = NOW() WHERE driver_id = $1',
+        [Number(id), lat, lng]
+      ).catch(() => {});
     }
   }
 
   const declined = declinedByDriver.get(id);
-  for (const del of activeDeliveries.values()) {
-    if (del.status === 'searching' && (!declined || !declined.has(del.deliveryId))) {
-      return res.json({ offer: del });
-    }
-  }
-  res.json({ offer: null });
+  const { rows } = await pool.query(
+    `SELECT d.* FROM deliveries d
+     WHERE d.status = 'searching' AND d.driver_id IS NULL
+       AND ($1::uuid[] IS NULL OR NOT (d.id = ANY($1::uuid[])))
+     ORDER BY d.created_at ASC LIMIT 1`,
+    [declined?.size ? [...declined] : null]
+  );
+  if (!rows.length) return res.json({ offer: null });
+  const offer = deliveryFromRow(rows[0]);
+  activeDeliveries.set(offer.deliveryId, { ...offer, storeSocketId: null, driverSocketId: null, driverId: null });
+  return res.json({ offer });
 });
 
-app.post('/api/driver/accept-delivery', async (req, res) => {
-  const id = String(req.body?.driverId || '').trim();
+app.post('/api/driver/accept-delivery', authMiddleware, async (req, res) => {
+  if (!['driver', 'cyclist'].includes(req.user.role)) return res.status(403).json({ error: 'Acesso permitido apenas para ciclistas.' });
+  const id = String(req.user.sub);
   const deliveryId = String(req.body?.deliveryId || '').trim();
-  const delivery = activeDeliveries.get(deliveryId);
   const driver = onlineDrivers.get(id);
-
-  if (!delivery || !driver || delivery.status !== 'searching') {
+  if (!driver) return res.status(409).json({ error: 'Ative sua disponibilidade antes de aceitar uma corrida.' });
+  const { rows: claimed } = await pool.query(
+    `UPDATE deliveries SET driver_id = $2, status = 'accepted', updated_at = NOW()
+     WHERE id = $1 AND status = 'searching' AND driver_id IS NULL RETURNING *`,
+    [deliveryId, Number(id)]
+  );
+  if (!claimed.length) {
     return res.status(409).json({ error: 'Corrida não está mais disponível.' });
   }
-
-  const lock = await redis.set(`giro:lock:${deliveryId}`, id, 'EX', 60, 'NX').catch(() => 'OK');
-  if (!lock) {
-    return res.status(409).json({ error: 'Corrida aceita por outro ciclista.' });
-  }
+  const delivery = { ...deliveryFromRow(claimed[0]), storeSocketId: null, driverSocketId: null };
 
   const driverInfo = {
     id: driver.driverId,
@@ -1036,6 +1123,8 @@ app.post('/api/driver/accept-delivery', async (req, res) => {
   delivery.driverId = id;
   delivery.driver = driverInfo;
   driver.busy = true;
+  activeDeliveries.set(deliveryId, delivery);
+  await pool.query('UPDATE driver_locations SET is_available = FALSE, updated_at = NOW() WHERE driver_id = $1', [Number(id)]);
   broadcastOnlineCount();
 
   if (delivery.storeSocketId) {
@@ -1049,8 +1138,8 @@ app.post('/api/driver/accept-delivery', async (req, res) => {
   res.json({ ok: true, delivery });
 });
 
-app.post('/api/driver/decline-delivery', (req, res) => {
-  const id = String(req.body?.driverId || '').trim();
+app.post('/api/driver/decline-delivery', authMiddleware, (req, res) => {
+  const id = String(req.user.sub);
   const deliveryId = String(req.body?.deliveryId || '').trim();
   if (id && deliveryId) {
     if (!declinedByDriver.has(id)) declinedByDriver.set(id, new Set());
@@ -1059,28 +1148,41 @@ app.post('/api/driver/decline-delivery', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/driver/delivery-status', (req, res) => {
+app.post('/api/driver/delivery-status', authMiddleware, async (req, res) => {
   const { deliveryId, status, code } = req.body || {};
-  const delivery = activeDeliveries.get(deliveryId);
-  if (!delivery) return res.status(404).json({ error: 'Corrida não encontrada.' });
+  const lookup = await pool.query('SELECT * FROM deliveries WHERE id = $1 LIMIT 1', [deliveryId]);
+  const row = lookup.rows[0];
+  if (!row) return res.status(404).json({ error: 'Corrida não encontrada.' });
+  const isStoreOwner = req.user.role === 'store' && Number(row.store_id) === Number(req.user.sub);
+  const isAssignedDriver = ['driver', 'cyclist'].includes(req.user.role) && Number(row.driver_id) === Number(req.user.sub);
+  if (!isStoreOwner && !isAssignedDriver) return res.status(403).json({ error: 'Você não tem acesso a esta entrega.' });
+  const delivery = activeDeliveries.get(String(deliveryId)) || { ...deliveryFromRow(row), storeSocketId: null };
 
   if (status === 'arrived') {
+    if (row.status !== 'accepted') return res.status(409).json({ error: 'A entrega não está aguardando chegada.' });
+    await pool.query("UPDATE deliveries SET status = 'arrived', updated_at = NOW() WHERE id = $1", [deliveryId]);
     delivery.status = 'arrived';
+    activeDeliveries.set(String(deliveryId), delivery);
     if (delivery.storeSocketId) io.to(delivery.storeSocketId).emit('delivery:arrived_store', { deliveryId });
     return res.json({ ok: true, delivery });
   }
   if (status === 'started') {
+    if (row.status !== 'arrived') return res.status(409).json({ error: 'Confirme a chegada antes de iniciar a entrega.' });
+    await pool.query("UPDATE deliveries SET status = 'out_for_delivery', updated_at = NOW() WHERE id = $1", [deliveryId]);
     delivery.status = 'out_for_delivery';
+    activeDeliveries.set(String(deliveryId), delivery);
     if (delivery.storeSocketId) io.to(delivery.storeSocketId).emit('delivery:started', { deliveryId });
     return res.json({ ok: true, delivery });
   }
   if (status === 'completed') {
-    if (String(code || '').replace(/\D/g, '') !== String(delivery.code)) {
+    if (String(code || '').replace(/\D/g, '') !== String(row.confirmation_code)) {
       return res.status(400).json({ error: 'Código de confirmação incorreto.' });
     }
+    await pool.query("UPDATE deliveries SET status = 'delivered', updated_at = NOW() WHERE id = $1", [deliveryId]);
     delivery.status = 'delivered';
     const driver = onlineDrivers.get(delivery.driverId);
     if (driver) driver.busy = false;
+    await pool.query('UPDATE driver_locations SET is_available = TRUE, updated_at = NOW() WHERE driver_id = $1', [Number(row.driver_id)]);
     broadcastOnlineCount();
     if (delivery.storeSocketId) io.to(delivery.storeSocketId).emit('delivery:completed', { deliveryId });
     setTimeout(() => activeDeliveries.delete(deliveryId), 120000);
@@ -1088,6 +1190,10 @@ app.post('/api/driver/delivery-status', (req, res) => {
   }
   return res.status(400).json({ error: 'Status inválido.' });
 });
+
+// All business mutations go through authenticated HTTP routes backed by PostgreSQL.
+// Reject the legacy unauthenticated Socket.IO mutation surface.
+io.use((_socket, next) => next(new Error('Use authenticated REST endpoints.')));
 
 io.on('connection', (socket) => {
   socket.on('driver:online', async (payload = {}) => {

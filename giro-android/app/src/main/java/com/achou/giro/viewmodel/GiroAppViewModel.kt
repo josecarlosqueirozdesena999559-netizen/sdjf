@@ -82,14 +82,14 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     var confirmationCodeInput by mutableStateOf("")
     var rideError by mutableStateOf<String?>(null)
     var isProcessingRideAction by mutableStateOf(false)
-    var driverTodayEarnings by mutableDoubleStateOf(12.0)
-    var driverRides by mutableStateOf(sampleDriverRides())
+    var driverTodayEarnings by mutableDoubleStateOf(0.0)
+    var driverRides by mutableStateOf(emptyList<DriverRideRecord>())
     var isAppInForeground by mutableStateOf(true)
     private var driverPollJob: Job? = null
 
     // Store home state
     var storePhase by mutableStateOf(StoreDeliveryPhase.IDLE)
-    var storeDeliveries by mutableStateOf(StoreDeliveryRecord.decodeList(prefs.getString(storeDeliveriesKey, null)))
+    var storeDeliveries by mutableStateOf(emptyList<StoreDeliveryRecord>())
     var clientName by mutableStateOf("")
     var clientWhatsapp by mutableStateOf("")
     var dropoffAddress by mutableStateOf("")
@@ -97,14 +97,15 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     var activeStoreDelivery by mutableStateOf<StoreDeliveryRecord?>(null)
     var activeStoreDeliveryId by mutableStateOf<String?>(null)
     var acceptedDriverBikeModel by mutableStateOf("Bicicleta urbana")
-    var acceptedDriverRating by mutableStateOf("4,9")
-    var remainingMetersToStore by mutableIntStateOf(350)
+    var acceptedDriverRating by mutableStateOf("—")
+    var remainingMetersToStore by mutableIntStateOf(0)
     var didRateActiveRider by mutableStateOf(false)
     var storeError by mutableStateOf<String?>(null)
     private var storeLifecycleJob: Job? = null
 
     init {
-        restoreSavedSession()
+        prefs.edit().remove(accountsKey).remove(activeSessionKey).remove(storeDeliveriesKey)
+            .remove("giro_cached_lat_v1").remove("giro_cached_lng_v1").apply()
         viewModelScope.launch {
             repeat(5) {
                 val token = GiroBackendService.fetchPublicMapboxToken()
@@ -116,19 +117,6 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 delay(1500L)
             }
         }
-    }
-
-    private fun restoreSavedSession() {
-        val contact = prefs.getString(activeSessionKey, null)?.trim() ?: return
-        val saved = loadAccounts().firstOrNull { it.contact.equals(contact, ignoreCase = true) } ?: return
-        authenticatedAccount = saved
-        selectedRole = saved.role
-        route = if (saved.role == AccountRole.CYCLIST && saved.verificationStatus != VerificationStatus.APPROVED) {
-            AuthRoute.AnalysisPending
-        } else {
-            resolvedPostAuthRoute(saved, isNewAccount = false)
-        }
-        viewModelScope.launch { refreshVerificationStatus() }
     }
 
     private fun resolvedPostAuthRoute(account: LocalAccount, isNewAccount: Boolean): AuthRoute {
@@ -215,22 +203,6 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
             errorMessage = "Digite sua senha para entrar."
             return
         }
-        val normalized = loginContact.lowercase()
-        val match = loadAccounts().firstOrNull {
-            it.contact.equals(normalized, ignoreCase = true) && it.password == loginPassword
-        }
-        if (match != null) {
-            authenticatedAccount = match
-            prefs.edit().putString(activeSessionKey, match.contact.lowercase()).apply()
-            if (match.role == AccountRole.CYCLIST && match.verificationStatus != VerificationStatus.APPROVED) {
-                go(AuthRoute.AnalysisPending)
-                viewModelScope.launch { refreshVerificationStatus() }
-            } else {
-                go(resolvedPostAuthRoute(match, isNewAccount = false))
-            }
-            return
-        }
-
         viewModelScope.launch {
             val dto = GiroBackendService.loginAccount(loginContact, loginPassword)
             if (dto == null) {
@@ -247,15 +219,19 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 document = dto.cpf.orEmpty(),
                 storeAddress = dto.storeAddress,
                 contact = dto.contact ?: dto.email ?: loginContact,
-                password = loginPassword,
+                password = "",
                 bikeType = dto.bikeType,
                 bikeColor = dto.bikeColor,
                 verificationStatus = status,
                 rejectionReason = dto.rejectionReason,
                 blockedUntilIso = dto.blockedUntil,
-                backendUserId = dto.id
+                backendUserId = dto.id,
+                rating = dto.rating
             )
+            loginPassword = ""
             persistAccount(account)
+            if (role == AccountRole.CYCLIST) refreshDriverHistory()
+            if (role == AccountRole.STORE) refreshStoreHistory()
             if (role == AccountRole.CYCLIST && status != VerificationStatus.APPROVED) {
                 go(AuthRoute.AnalysisPending)
             } else {
@@ -292,14 +268,6 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     fun submitDocument() {
         if (isValidatingStep) return
         val digits = document.filter { it.isDigit() }
-        if (selectedRole == AccountRole.CYCLIST && !isValidCpf(digits)) {
-            errorMessage = "Digite um CPF válido para continuar."
-            return
-        }
-        if (selectedRole == AccountRole.STORE && digits.length != 11 && digits.length != 14) {
-            errorMessage = "Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido."
-            return
-        }
         isValidatingStep = true
         errorMessage = null
         viewModelScope.launch {
@@ -411,7 +379,9 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 }
                 is RegisterResult.Synced -> {
                     finalAccount = finalAccount.copy(
+                        password = "",
                         backendUserId = result.user.id,
+                        rating = result.user.rating,
                         verificationStatus = VerificationStatus.fromRaw(result.user.verificationStatus),
                         bikePhotoBase64 = null,
                         facialPhotoBase64 = null
@@ -423,6 +393,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             persistAccount(finalAccount)
+            registerPassword = ""
             if (selectedRole == AccountRole.CYCLIST) {
                 go(AuthRoute.AnalysisPending)
             } else {
@@ -441,7 +412,8 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 backendUserId = dto.id,
                 verificationStatus = VerificationStatus.fromRaw(dto.verificationStatus),
                 rejectionReason = dto.rejectionReason,
-                blockedUntilIso = dto.blockedUntil
+                blockedUntilIso = dto.blockedUntil,
+                rating = dto.rating
             )
             persistAccount(updated)
         }
@@ -465,36 +437,35 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
     fun logout() {
         setDriverOnlineState(false)
         prefs.edit().remove(activeSessionKey).apply()
+        GiroBackendService.logout()
         authenticatedAccount = null
         go(AuthRoute.Welcome)
     }
 
     fun updateProfileNames(name: String, storeNameInput: String? = null, storeAddrInput: String? = null, bikeInput: String? = null) {
         val acc = authenticatedAccount ?: return
-        val updated = acc.copy(
-            name = name.ifBlank { acc.name },
-            storeName = storeNameInput?.ifBlank { acc.storeName } ?: acc.storeName,
-            storeAddress = storeAddrInput?.ifBlank { acc.storeAddress } ?: acc.storeAddress,
-            bikeType = bikeInput?.ifBlank { acc.bikeType } ?: acc.bikeType
-        )
-        persistAccount(updated)
+        viewModelScope.launch {
+            val dto = GiroBackendService.updateProfile(name.ifBlank { acc.name }, storeNameInput, storeAddrInput, bikeInput)
+            if (dto == null) { errorMessage = "Profile could not be saved to server."; return@launch }
+            persistAccount(acc.copy(name = dto.fullName ?: acc.name, storeName = dto.storeName ?: acc.storeName,
+                storeAddress = dto.storeAddress ?: acc.storeAddress, bikeType = bikeInput ?: acc.bikeType))
+        }
     }
 
     fun updatePassword(current: String, next: String): String? {
-        val acc = authenticatedAccount ?: return "Sessão inválida."
-        if (current != acc.password) return "A senha atual está incorreta."
-        if (next.length < 8) return "A nova senha precisa ter pelo menos 8 caracteres."
-        persistAccount(acc.copy(password = next))
+        if (next.length < 8) return "The new password must have at least 8 characters."
+        viewModelScope.launch {
+            val (ok, error) = GiroBackendService.changePassword(current, next)
+            if (!ok) errorMessage = error ?: "Password update failed."
+        }
         return null
     }
 
     fun deleteAccount() {
-        val acc = authenticatedAccount
-        if (acc != null) {
-            val remaining = loadAccounts().filterNot { it.contact.equals(acc.contact, ignoreCase = true) }
-            saveAccounts(remaining)
+        viewModelScope.launch {
+            if (!GiroBackendService.deleteAccount()) { errorMessage = "Account could not be deleted from server."; return@launch }
+            logout()
         }
-        logout()
     }
 
     // MARK: - Driver Real-Time Dispatch
@@ -621,21 +592,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 }
                 "completed" -> {
                     driverTodayEarnings += ride.value
-                    driverRides = listOf(
-                        DriverRideRecord(
-                            id = ride.deliveryId,
-                            code = ride.code ?: "----",
-                            storeName = ride.storeName,
-                            pickupAddress = ride.pickupAddr,
-                            clientName = ride.clientName,
-                            dropoffAddress = ride.dropoffAddr,
-                            distanceKm = ride.km,
-                            value = ride.value,
-                            payment = ride.payment,
-                            dateText = "Hoje · ${SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date())}",
-                            status = DriverRideStatus.COMPLETED
-                        )
-                    ) + driverRides
+                    refreshDriverHistory()
                     activeRide = null
                     rideStage = "accepted"
                     confirmationCodeInput = ""
@@ -664,7 +621,7 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
 
         storePhase = StoreDeliveryPhase.SEARCHING
         didRateActiveRider = false
-        remainingMetersToStore = 350
+        remainingMetersToStore = 0
         voiceNavigator.speak("Procurando ciclista próximo da loja.")
 
         storeLifecycleJob = viewModelScope.launch {
@@ -693,8 +650,8 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
                 clientWhatsapp = phone,
                 address = cleanAddr,
                 payment = paymentMethod,
-                value = 6.00,
-                distanceKm = 1.3,
+                value = created.value,
+                distanceKm = created.distanceKm,
                 riderName = "Ciclista GIRO",
                 dateText = "Hoje · $timeText",
                 status = StoreDeliveryStatus.EM_ROTA
@@ -805,44 +762,20 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
         storePhase = StoreDeliveryPhase.IDLE
     }
 
+    private fun refreshDriverHistory() { viewModelScope.launch { driverRides = GiroBackendService.fetchMyDeliveries() } }
+    private fun refreshStoreHistory() { viewModelScope.launch { storeDeliveries = GiroBackendService.fetchStoreHistory() } }
+
     // MARK: - Persistence & Validation Helpers
 
-    private fun persistAccount(account: LocalAccount) {
-        authenticatedAccount = account
-        prefs.edit().putString(activeSessionKey, account.contact.lowercase()).apply()
-        val list = loadAccounts().toMutableList()
-        val idx = list.indexOfFirst { it.contact.equals(account.contact, ignoreCase = true) }
-        if (idx >= 0) list[idx] = account else list.add(0, account)
-        saveAccounts(list)
-    }
+    private fun persistAccount(account: LocalAccount) { authenticatedAccount = account }
 
-    private fun loadAccounts(): List<LocalAccount> {
-        val raw = prefs.getString(accountsKey, null) ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map { LocalAccount.fromJson(arr.getJSONObject(it)) }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
+    private fun loadAccounts(): List<LocalAccount> = emptyList()
 
-    private fun saveAccounts(list: List<LocalAccount>) {
-        val arr = JSONArray()
-        list.forEach { arr.put(it.toJson()) }
-        prefs.edit().putString(accountsKey, arr.toString()).apply()
-    }
+    private fun saveAccounts(list: List<LocalAccount>) { prefs.edit().remove(accountsKey).apply() }
 
-    private fun saveStoreDeliveries() {
-        prefs.edit().putString(storeDeliveriesKey, StoreDeliveryRecord.encodeList(storeDeliveries)).apply()
-    }
+    private fun saveStoreDeliveries() { prefs.edit().remove(storeDeliveriesKey).apply() }
 
-    private fun isValidCpf(digits: String): Boolean {
-        if (digits.length != 11 || digits.all { it == digits[0] }) return false
-        val nums = digits.map { it.digitToInt() }
-        val d1 = ((0..8).sumOf { nums[it] * (10 - it) } * 10) % 11 % 10
-        val d2 = ((0..9).sumOf { nums[it] * (11 - it) } * 10) % 11 % 10
-        return d1 == nums[9] && d2 == nums[10]
-    }
+
 
     val registerProgress: Float?
         get() = when (route) {
@@ -868,9 +801,5 @@ class GiroAppViewModel(application: Application) : AndroidViewModel(application)
         super.onCleared()
     }
 
-    private fun sampleDriverRides(): List<DriverRideRecord> = listOf(
-        DriverRideRecord("1", "4829", "Padaria Central", "Av. Paulista, 1374", "Fernanda Oliveira", "Rua Coronel Porto, 140", 1.2, 5.50, "Pix", "Hoje · 18:15", DriverRideStatus.COMPLETED),
-        DriverRideRecord("2", "7314", "Farmácia Vida", "Rua São Vicente, 298", "Camila Rodrigues", "Av. Central, 320", 1.8, 6.50, "Dinheiro", "Hoje · 16:40", DriverRideStatus.COMPLETED),
-        DriverRideRecord("3", "9205", "Café da Praça", "Praça da Matriz, 44", "Rafael Mendes", "Rua São Judas Tadeu, 210", 0.9, 0.0, "Pix", "Hoje · 14:10", DriverRideStatus.CANCELLED_BY_USER)
-    )
+    private fun sampleDriverRides(): List<DriverRideRecord> = emptyList()
 }

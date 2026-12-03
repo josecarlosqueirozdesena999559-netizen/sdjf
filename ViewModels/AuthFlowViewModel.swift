@@ -39,27 +39,10 @@ final class AuthFlowViewModel: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        if !defaults.bool(forKey: legacyResetKey) {
-            defaults.removeObject(forKey: accountsKey)
-            defaults.removeObject(forKey: activeSessionKey)
-            defaults.removeObject(forKey: "giro_driver_avatar_jpeg_v1")
-            defaults.removeObject(forKey: "giro_driver_bike_photo_png_v1")
-            defaults.removeObject(forKey: "giro_driver_bike_model_v1")
-            defaults.set(true, forKey: legacyResetKey)
-        }
-
-        if let savedContact = defaults.string(forKey: activeSessionKey),
-           let savedAccount = loadAccounts().first(where: { $0.contact.lowercased() == savedContact.lowercased() }) {
-            self.authenticatedAccount = savedAccount
-            self.selectedRole = savedAccount.role
-            if savedAccount.role == .cyclist && savedAccount.verificationStatus != .approved {
-                self.route = .analysisPending
-                Task { await refreshVerificationStatus() }
-            } else {
-                self.route = resolvedPostAuthRoute(for: savedAccount, isNewAccount: false)
-                Task { await refreshVerificationStatus() }
-            }
-        }
+        [accountsKey, activeSessionKey, "giro_driver_avatar_jpeg_v1", "giro_driver_bike_photo_png_v1",
+         "giro_driver_bike_model_v1", "giro_store_deliveries_v1", "giro_store_rider_scores_v1",
+         "giro_cached_lat_v1", "giro_cached_lng_v1"].forEach(defaults.removeObject(forKey:))
+        defaults.set(true, forKey: legacyResetKey)
     }
 
     private func resolvedPostAuthRoute(for account: GiroLocalAccount, isNewAccount: Bool) -> GiroAuthRoute {
@@ -185,56 +168,62 @@ final class AuthFlowViewModel: ObservableObject {
     }
 
     func logout() {
+        GiroBackendService.shared.logout()
         UserDefaults.standard.removeObject(forKey: activeSessionKey)
         authenticatedAccount = nil
         go(to: .welcome, forward: false)
     }
 
     func updateCurrentName(_ newName: String) {
-        guard var updated = authenticatedAccount else { return }
-        updated.name = newName
-        persistUpdatedAccount(updated)
+        guard let current = authenticatedAccount else { return }
+        Task {
+            guard let dto = await GiroBackendService.shared.updateProfile(name: newName, storeName: nil, storeAddress: nil, bikeModel: nil) else { errorMessage = "Profile could not be saved to server."; return }
+            var updated = current
+            updated.name = dto.full_name ?? newName
+            persistUpdatedAccount(updated)
+        }
+    }
+
+    func updateDriverProfile(name: String, bikeModel: String) {
+        guard let current = authenticatedAccount else { return }
+        Task {
+            guard let dto = await GiroBackendService.shared.updateProfile(name: name, storeName: nil, storeAddress: nil, bikeModel: bikeModel) else { errorMessage = "Profile could not be saved to server."; return }
+            var updated = current
+            updated.name = dto.full_name ?? name
+            updated.bikeType = bikeModel
+            persistUpdatedAccount(updated)
+        }
     }
 
     func updateStoreProfile(storeName: String, ownerName: String, address: String) {
-        guard var updated = authenticatedAccount else { return }
-        if !ownerName.isEmpty { updated.name = ownerName }
-        if !storeName.isEmpty { updated.storeName = storeName }
-        if !address.isEmpty { updated.storeAddress = address }
-        persistUpdatedAccount(updated)
+        guard let current = authenticatedAccount else { return }
+        Task {
+            guard let dto = await GiroBackendService.shared.updateProfile(name: ownerName, storeName: storeName, storeAddress: address, bikeModel: nil) else { errorMessage = "Profile could not be saved to server."; return }
+            var updated = current
+            updated.name = dto.full_name ?? ownerName
+            updated.storeName = dto.store_name ?? storeName
+            updated.storeAddress = dto.store_address ?? address
+            persistUpdatedAccount(updated)
+        }
     }
 
     func updateCurrentPassword(current: String, next: String) -> String? {
-        guard var updated = authenticatedAccount else { return "Sessão inválida." }
-        guard current == updated.password else { return "A senha atual está incorreta." }
-        guard next.count >= 8 else { return "A nova senha precisa ter pelo menos 8 caracteres." }
-
-        updated.password = next
-        persistUpdatedAccount(updated)
+        guard next.count >= 8 else { return "The new password must have at least 8 characters." }
+        Task {
+            if let error = await GiroBackendService.shared.changePassword(current: current, next: next) { errorMessage = error }
+        }
         return nil
     }
 
     private func persistUpdatedAccount(_ updated: GiroLocalAccount) {
         authenticatedAccount = updated
-        UserDefaults.standard.set(updated.contact.lowercased(), forKey: activeSessionKey)
-        var accounts = loadAccounts()
-        if let idx = accounts.firstIndex(where: { $0.contact.lowercased() == updated.contact.lowercased() }) {
-            accounts[idx] = updated
-        } else {
-            accounts.insert(updated, at: 0)
-        }
-        saveAccounts(accounts)
     }
 
     func deleteCurrentAccount() {
-        if let acc = authenticatedAccount {
-            var accounts = loadAccounts()
-            accounts.removeAll { $0.contact.lowercased() == acc.contact.lowercased() }
-            saveAccounts(accounts)
+        Task {
+            guard await GiroBackendService.shared.deleteAccount() else { errorMessage = "Account could not be deleted from server."; return }
+            logout()
         }
-        UserDefaults.standard.removeObject(forKey: activeSessionKey)
-        authenticatedAccount = nil
-        go(to: .welcome, forward: false)
     }
 
     // MARK: - Step Validations
@@ -254,20 +243,6 @@ final class AuthFlowViewModel: ObservableObject {
             return
         }
 
-        let normalized = loginContact.lowercased()
-        let saved = loadAccounts()
-        if let match = saved.first(where: { $0.contact.lowercased() == normalized && $0.password == loginPassword }) {
-            authenticatedAccount = match
-            UserDefaults.standard.set(match.contact.lowercased(), forKey: activeSessionKey)
-            if match.role == .cyclist && match.verificationStatus != .approved {
-                go(to: .analysisPending, forward: true)
-                Task { await refreshVerificationStatus() }
-                return
-            }
-            go(to: resolvedPostAuthRoute(for: match, isNewAccount: false), forward: true)
-            return
-        }
-
         Task {
             if let dto = await GiroBackendService.shared.loginAccount(contact: loginContact, password: loginPassword) {
                 let role: GiroAccountRole = dto.role == "store" ? .store : .cyclist
@@ -280,15 +255,17 @@ final class AuthFlowViewModel: ObservableObject {
                     document: dto.cpf ?? "",
                     storeAddress: dto.store_address,
                     contact: dto.contact ?? dto.email ?? loginContact,
-                    password: loginPassword,
+                    password: "",
                     createdAt: Date(),
                     bikeType: dto.bike_type,
                     bikeColor: dto.bike_color,
                     verificationStatus: status,
                     rejectionReason: dto.rejection_reason,
                     blockedUntil: parseISODate(dto.blocked_until),
-                    backendUserId: dto.id
+                    backendUserId: dto.id,
+                    rating: dto.rating
                 )
+                loginPassword = ""
                 persistUpdatedAccount(account)
                 if role == .cyclist && status != .approved {
                     go(to: .analysisPending, forward: true)
@@ -348,51 +325,13 @@ final class AuthFlowViewModel: ObservableObject {
 
     func submitDocument() {
         let digits = document.filter(\.isNumber)
-        let saved = loadAccounts()
-        if selectedRole == .cyclist {
-            guard Self.isValidCPF(digits) else {
-                errorMessage = "CPF inválido. Verifique os 11 números digitados."
+        Task {
+            let role = selectedRole == .cyclist ? "driver" : "store"
+            if let serverErr = await GiroBackendService.shared.validateField(type: "document", value: digits, role: role) {
+                errorMessage = serverErr
                 return
             }
-            // Enforce local 90-day CPF retention block if previously rejected
-            if let blocked = saved.first(where: {
-                $0.document.filter(\.isNumber) == digits &&
-                $0.verificationStatus == .rejected &&
-                ($0.blockedUntil ?? .distantPast) > Date()
-            }) {
-                let reason = blocked.rejectionReason ?? "Não aprovado na análise"
-                errorMessage = "CPF retido por 90 dias (\(reason))."
-                return
-            }
-            if saved.contains(where: { $0.document.filter(\.isNumber) == digits }) {
-                errorMessage = "Já existe um cadastro com este CPF."
-                return
-            }
-            Task {
-                if let serverErr = await GiroBackendService.shared.validateField(type: "document", value: digits, role: "driver") {
-                    errorMessage = serverErr
-                    return
-                }
-                go(to: .registerBikeType, forward: true)
-            }
-        } else {
-            let valid = (digits.count == 11 && Self.isValidCPF(digits)) ||
-                        (digits.count == 14 && Self.isValidCNPJ(digits))
-            guard valid else {
-                errorMessage = "CPF ou CNPJ inválido. Verifique os números digitados."
-                return
-            }
-            if saved.contains(where: { $0.document.filter(\.isNumber) == digits }) {
-                errorMessage = "Já existe um cadastro com este CPF/CNPJ."
-                return
-            }
-            Task {
-                if let serverErr = await GiroBackendService.shared.validateField(type: "document", value: digits, role: "store") {
-                    errorMessage = serverErr
-                    return
-                }
-                go(to: .registerStoreAddress, forward: true)
-            }
+            go(to: selectedRole == .store ? .registerStoreAddress : .registerBikeType, forward: true)
         }
     }
 
@@ -443,12 +382,6 @@ final class AuthFlowViewModel: ObservableObject {
             return
         }
 
-        let normalized = cleaned.lowercased()
-        if loadAccounts().contains(where: { $0.contact.lowercased() == normalized }) {
-            errorMessage = "Já existe uma conta cadastrada com este e-mail/telefone."
-            return
-        }
-
         registerContact = cleaned
         let roleValue = selectedRole == .cyclist ? "driver" : "store"
         Task {
@@ -466,37 +399,6 @@ final class AuthFlowViewModel: ObservableObject {
         return value.range(of: pattern, options: .regularExpression) != nil
     }
 
-    static func isValidCPF(_ digits: String) -> Bool {
-        let nums = digits.compactMap { Int(String($0)) }
-        guard nums.count == 11, Set(nums).count > 1 else { return false }
-
-        var sum1 = 0
-        for i in 0..<9 { sum1 += nums[i] * (10 - i) }
-        var d1 = (sum1 * 10) % 11
-        if d1 == 10 { d1 = 0 }
-        guard d1 == nums[9] else { return false }
-
-        var sum2 = 0
-        for i in 0..<10 { sum2 += nums[i] * (11 - i) }
-        var d2 = (sum2 * 10) % 11
-        if d2 == 10 { d2 = 0 }
-        return d2 == nums[10]
-    }
-
-    static func isValidCNPJ(_ digits: String) -> Bool {
-        let nums = digits.compactMap { Int(String($0)) }
-        guard nums.count == 14, Set(nums).count > 1 else { return false }
-
-        let w1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-        let s1 = zip(nums.prefix(12), w1).reduce(0) { $0 + $1.0 * $1.1 }
-        let d1 = s1 % 11 < 2 ? 0 : 11 - (s1 % 11)
-        guard d1 == nums[12] else { return false }
-
-        let w2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
-        let s2 = zip(nums.prefix(13), w2).reduce(0) { $0 + $1.0 * $1.1 }
-        let d2 = s2 % 11 < 2 ? 0 : 11 - (s2 % 11)
-        return d2 == nums[13]
-    }
 
     func submitRegisterPassword() {
         guard !isSubmittingRegistration else { return }
@@ -542,19 +444,21 @@ final class AuthFlowViewModel: ObservableObject {
                     return
                 case .synced(let dto):
                     finalAccount.backendUserId = dto.id
+                    finalAccount.rating = dto.rating
                     if let rawStatus = dto.verification_status,
                        let parsed = GiroVerificationStatus(rawValue: rawStatus) {
                         finalAccount.verificationStatus = parsed
                     }
                 case .offlineOrUnconfigured:
-                    break
+                    errorMessage = "Sem conex?o com o servidor. Cadastro n?o realizado."
+                    return
                 }
 
+                finalAccount.password = ""
+                finalAccount.bikePhotoData = nil
+                finalAccount.facialPhotoData = nil
+                registerPassword = ""
                 persistUpdatedAccount(finalAccount)
-                UserDefaults.standard.set("\(bikeType) · \(bikeColor)", forKey: "giro_driver_bike_model_v1")
-                // Store background-removed bicycle cutout for store dispatch visibility;
-                // facial recognition image stays strictly for admin verification (never profile avatar).
-                UserDefaults.standard.set(bikeData, forKey: "giro_driver_bike_photo_png_v1")
                 go(to: .analysisPending, forward: true)
             }
             return
@@ -584,6 +488,9 @@ final class AuthFlowViewModel: ObservableObject {
             } else if case .synced(let dto) = result {
                 finalAccount.backendUserId = dto.id
             }
+            if case .offlineOrUnconfigured = result { errorMessage = "Sem conex?o com o servidor. Cadastro n?o realizado."; return }
+            finalAccount.password = ""
+            registerPassword = ""
             persistUpdatedAccount(finalAccount)
             go(to: resolvedPostAuthRoute(for: finalAccount, isNewAccount: true), forward: true)
         }
@@ -613,12 +520,6 @@ final class AuthFlowViewModel: ObservableObject {
             acc.rejectionReason = dto.rejection_reason
             acc.blockedUntil = parseISODate(dto.blocked_until)
             persistUpdatedAccount(acc)
-        } else {
-            // Re-read local storage in case status was updated locally
-            let saved = loadAccounts()
-            if let fresh = saved.first(where: { $0.contact.lowercased() == acc.contact.lowercased() }) {
-                authenticatedAccount = fresh
-            }
         }
     }
 
@@ -666,17 +567,7 @@ final class AuthFlowViewModel: ObservableObject {
     }
 
     // MARK: - Local Persistence
-    private func loadAccounts() -> [GiroLocalAccount] {
-        guard let data = UserDefaults.standard.data(forKey: accountsKey),
-              let decoded = try? JSONDecoder().decode([GiroLocalAccount].self, from: data) else {
-            return []
-        }
-        return decoded
-    }
+    private func loadAccounts() -> [GiroLocalAccount] { [] }
 
-    private func saveAccounts(_ accounts: [GiroLocalAccount]) {
-        if let encoded = try? JSONEncoder().encode(accounts) {
-            UserDefaults.standard.set(encoded, forKey: accountsKey)
-        }
-    }
+    private func saveAccounts(_ accounts: [GiroLocalAccount]) { UserDefaults.standard.removeObject(forKey: accountsKey) }
 }

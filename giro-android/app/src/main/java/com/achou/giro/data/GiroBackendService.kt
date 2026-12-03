@@ -19,6 +19,9 @@ import java.net.URLEncoder
 
 object GiroBackendService {
     val BASE_URL: String = BuildConfig.GIRO_API_BASE_URL.trimEnd('/')
+    @Volatile private var authToken: String? = null
+
+    fun logout() { authToken = null }
 
     private suspend fun request(
         path: String,
@@ -38,6 +41,7 @@ object GiroBackendService {
                     setRequestProperty("Content-Type", "application/json")
                     doOutput = true
                 }
+                authToken?.let { setRequestProperty("Authorization", "Bearer $it") }
             }
             if (body != null) {
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
@@ -70,7 +74,8 @@ object GiroBackendService {
         bikeColor = obj.optString("bike_color").ifBlank { null },
         verificationStatus = obj.optString("verification_status").ifBlank { null },
         rejectionReason = obj.optString("rejection_reason").ifBlank { null },
-        blockedUntil = obj.optString("blocked_until").ifBlank { null }
+        blockedUntil = obj.optString("blocked_until").ifBlank { null },
+        rating = if (obj.has("rating") && !obj.isNull("rating")) obj.optDouble("rating") else null
     )
 
     suspend fun fetchPublicMapboxToken(): String? {
@@ -120,6 +125,7 @@ object GiroBackendService {
         return try {
             val json = JSONObject(raw)
             if (status in 200..299 && json.has("user")) {
+                authToken = json.optString("token").ifBlank { null }
                 RegisterResult.Synced(parseUserDto(json.getJSONObject("user")))
             } else {
                 RegisterResult.Rejected(json.optString("error").ifBlank { "Não foi possível validar o cadastro." })
@@ -139,19 +145,80 @@ object GiroBackendService {
         if (status !in 200..299) return null
         return try {
             val json = JSONObject(raw)
-            if (json.has("user")) parseUserDto(json.getJSONObject("user")) else null
+            if (!json.has("user")) return null
+            authToken = json.optString("token").ifBlank { null }
+            parseUserDto(json.getJSONObject("user"))
         } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun fetchVerificationStatus(userId: Int?, contact: String): BackendUserDto? {
-        val query = if (userId != null) {
-            "id=$userId"
-        } else {
-            "contact=${URLEncoder.encode(contact, "UTF-8")}"
+    suspend fun fetchMyDeliveries(): List<com.achou.giro.model.DriverRideRecord> {
+        val (status, raw) = request("api/deliveries/mine", "GET") ?: return emptyList()
+        if (status !in 200..299) return emptyList()
+        return try {
+            val rows = JSONObject(raw).optJSONArray("deliveries") ?: return emptyList()
+            (0 until rows.length()).mapNotNull { i ->
+                val d = rows.optJSONObject(i) ?: return@mapNotNull null
+                val state = when (d.optString("status")) {
+                    "delivered" -> com.achou.giro.model.DriverRideStatus.COMPLETED
+                    "cancelled_by_driver" -> com.achou.giro.model.DriverRideStatus.CANCELLED_BY_DRIVER
+                    else -> com.achou.giro.model.DriverRideStatus.CANCELLED_BY_USER
+                }
+                com.achou.giro.model.DriverRideRecord(
+                    id = d.optString("deliveryId"), code = d.optString("code"),
+                    storeName = d.optString("storeName"), pickupAddress = d.optString("pickupAddr"),
+                    clientName = d.optString("clientName"), dropoffAddress = d.optString("dropoffAddr"),
+                    distanceKm = d.optDouble("km"), value = d.optDouble("value"),
+                    payment = d.optString("payment"), dateText = d.optLong("createdAt").toString(), status = state
+                )
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    suspend fun fetchStoreHistory(): List<com.achou.giro.model.StoreDeliveryRecord> {
+        val (status, raw) = request("api/deliveries/mine", "GET") ?: return emptyList()
+        if (status !in 200..299) return emptyList()
+        return try {
+            val rows = JSONObject(raw).optJSONArray("deliveries") ?: return emptyList()
+            (0 until rows.length()).mapNotNull { i ->
+                val d = rows.optJSONObject(i) ?: return@mapNotNull null
+                com.achou.giro.model.StoreDeliveryRecord(
+                    id = d.optString("deliveryId"), code = d.optString("code"),
+                    clientName = d.optString("clientName"), clientWhatsapp = d.optString("clientWhatsapp"),
+                    address = d.optString("dropoffAddr"), payment = d.optString("payment"),
+                    value = d.optDouble("value"), distanceKm = d.optDouble("km"),
+                    riderName = d.optString("riderName"), dateText = d.optLong("createdAt").toString(),
+                    status = if (d.optString("status") == "delivered") com.achou.giro.model.StoreDeliveryStatus.ENTREGUE else com.achou.giro.model.StoreDeliveryStatus.EM_ROTA
+                )
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    suspend fun updateProfile(name: String, storeName: String?, storeAddress: String?, bikeModel: String?): BackendUserDto? {
+        val body = JSONObject().apply {
+            put("name", name); put("storeName", storeName ?: ""); put("storeAddress", storeAddress ?: ""); put("bikeModel", bikeModel ?: "")
         }
-        val (status, raw) = request("api/auth/status?$query", "GET") ?: return null
+        val (status, raw) = request("api/profile", "PATCH", body) ?: return null
+        if (status !in 200..299) return null
+        return try { parseUserDto(JSONObject(raw).getJSONObject("user")) } catch (_: Exception) { null }
+    }
+
+    suspend fun changePassword(current: String, next: String): Pair<Boolean, String?> {
+        val body = JSONObject().apply { put("currentPassword", current); put("newPassword", next) }
+        val (status, raw) = request("api/auth/change-password", "POST", body) ?: return false to "Server unavailable."
+        if (status in 200..299) return true to null
+        val message = try { JSONObject(raw).optString("error").ifBlank { "Password update failed." } } catch (_: Exception) { "Password update failed." }
+        return false to message
+    }
+
+    suspend fun deleteAccount(): Boolean {
+        val (status, _) = request("api/lgpd/me", "DELETE") ?: return false
+        return status in 200..299
+    }
+
+    suspend fun fetchVerificationStatus(userId: Int?, contact: String): BackendUserDto? {
+        val (status, raw) = request("api/auth/status", "GET") ?: return null
         if (status !in 200..299) return null
         return try {
             val json = JSONObject(raw)
@@ -262,7 +329,10 @@ object GiroBackendService {
         val driverBikeModel: String?,
         val driverRating: String?,
         val driverLat: Double?,
-        val driverLng: Double?
+        val driverLng: Double?,
+        val value: Double,
+        val distanceKm: Double,
+        val driverRatingCount: Int
     )
 
     suspend fun createStoreDelivery(
@@ -314,7 +384,10 @@ object GiroBackendService {
                 driverBikeModel = drv?.optString("bikeModel")?.ifBlank { null },
                 driverRating = drv?.optString("rating")?.ifBlank { null },
                 driverLat = if (drv != null && drv.has("lat")) drv.optDouble("lat") else null,
-                driverLng = if (drv != null && drv.has("lng")) drv.optDouble("lng") else null
+                driverLng = if (drv != null && drv.has("lng")) drv.optDouble("lng") else null,
+                value = d.optDouble("value", 0.0),
+                distanceKm = d.optDouble("km", 0.0),
+                driverRatingCount = drv?.optInt("ratingCount", 0) ?: 0
             )
         } catch (_: Exception) {
             null
