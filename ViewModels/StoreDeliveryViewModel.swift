@@ -126,7 +126,9 @@ final class StoreDeliveryViewModel: ObservableObject {
                 acceptedDriverBikeModel = remote.driverBikeModel ?? ""
                 riderAverageRating = Double((remote.driverRating ?? "").replacingOccurrences(of: ",", with: ".")) ?? 0
             }
-            if let idx = deliveries.firstIndex(where: { $0.id == record.id }) { deliveries[idx] = record }
+            await MainActor.run {
+                if let idx = deliveries.firstIndex(where: { $0.id == record.id }) { deliveries[idx] = record }
+            }
             switch remote.status {
             case "accepted": phase = .comingToStore
             case "arrived": phase = .arrivedAtStore
