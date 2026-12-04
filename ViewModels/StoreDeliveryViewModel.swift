@@ -123,8 +123,8 @@ final class StoreDeliveryViewModel: ObservableObject {
             activeDelivery = record
             if remote.status != "searching" {
                 riderRatingsCount = remote.driver?.ratingCount ?? 0
-                acceptedDriverBikeModel = remote.driverBikeModel ?? ""
-                riderAverageRating = Double((remote.driverRating ?? "").replacingOccurrences(of: ",", with: ".")) ?? 0
+                acceptedDriverBikeModel = remote.driver?.bikeModel ?? ""
+                riderAverageRating = Double((remote.driver?.rating ?? "").replacingOccurrences(of: ",", with: ".")) ?? 0
             }
             await MainActor.run {
                 if let idx = deliveries.firstIndex(where: { $0.id == record.id }) { deliveries[idx] = record }
