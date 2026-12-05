@@ -98,7 +98,7 @@ final class StoreDeliveryViewModel: ObservableObject {
         selectedDropoffCoordinate = nil
         addressSuggestionTask?.cancel()
         let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard query.count >= 4 else { addressSuggestions = []; return }
+        guard query.count >= 3 else { addressSuggestions = []; return }
         addressSuggestionTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
