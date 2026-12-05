@@ -10,7 +10,7 @@ enum GiroMapboxConfig {
         return raw.contains("$(") ? "" : raw
     }
     static let styleURL = "mapbox://styles/mapbox/navigation-night-v1"
-    static let defaultCoordinate = CLLocationCoordinate2D(latitude: -23.5614, longitude: -46.6559)
+    static let defaultCoordinate = CLLocationCoordinate2D(latitude: -6.0462, longitude: -38.4586)
 }
 
 // MARK: - Native SwiftUI Mapbox 3D View (Shared ProcessPool + Instant Load + Route Arrows)
@@ -591,11 +591,11 @@ struct GiroMapboxView: UIViewRepresentable {
                 if (queryDebounceTimer) clearTimeout(queryDebounceTimer);
                 queryDebounceTimer = setTimeout(async () => {
                   try {
+                    const localQuery = /pereiro/i.test(query) ? query : query + ", Pereiro, Cear?";
                     const url = "https://api.mapbox.com/geocoding/v5/mapbox.places/" +
-                      encodeURIComponent(query) +
+                      encodeURIComponent(localQuery) +
                       ".json?access_token=" + encodeURIComponent(token) +
-                      "&country=BR&language=pt-BR&limit=1&proximity=" +
-                      currentCenter[0] + "," + currentCenter[1];
+                      "&country=BR&language=pt-BR&limit=1&proximity=-38.4586,-6.0462";
                     const res = await fetch(url);
                     if (!res.ok) return;
                     const data = await res.json();
