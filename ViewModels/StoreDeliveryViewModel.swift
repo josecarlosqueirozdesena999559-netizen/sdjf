@@ -48,6 +48,7 @@ final class StoreDeliveryViewModel: ObservableObject {
     @Published var clientWhatsapp: String = ""
     @Published var dropoffAddress: String = ""
     @Published var addressSuggestions: [GiroAddressSuggestion] = []
+    @Published var dispatchError: String?
     var selectedDropoffCoordinate: CLLocationCoordinate2D?
     private var addressSuggestionTask: Task<Void, Never>?
     @Published var paymentMethod: String = "Pix"
@@ -114,10 +115,12 @@ final class StoreDeliveryViewModel: ObservableObject {
         selectedDropoffCoordinate = value.coordinate
     }
 
-    func callCyclist(voice: VoiceNavigator) {
+    func callCyclist(voice: VoiceNavigator, pickupCoordinate: CLLocationCoordinate2D?) {
         let cleanClient = clientName.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanAddress = dropoffAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanClient.isEmpty, !cleanAddress.isEmpty else { return }
+        guard let pickupCoordinate else { dispatchError = "Ative a localizacao precisa da loja para chamar o ciclista."; return }
+        dispatchError = nil
         GiroKeyboard.dismiss()
         lifecycleTask?.cancel()
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { phase = .searching }
@@ -125,11 +128,14 @@ final class StoreDeliveryViewModel: ObservableObject {
             guard let offer = await GiroBackendService.shared.createStoreDelivery(
                 clientName: cleanClient, clientWhatsapp: clientWhatsapp.filter(\.isNumber),
                 dropoffAddr: cleanAddress, payment: paymentMethod,
+                pickupCoordinate: pickupCoordinate,
                 dropoffCoordinate: selectedDropoffCoordinate
             ) else {
+                dispatchError = "Nao foi possivel criar a entrega no servidor. Confira a conexao da loja."
                 phase = .composing
                 return
             }
+            dispatchError = nil
             selectedDropoffCoordinate = offer.dropoffCoordinate ?? selectedDropoffCoordinate
             let record = Self.record(from: offer)
             activeDelivery = record
@@ -142,11 +148,16 @@ final class StoreDeliveryViewModel: ObservableObject {
 
     private func pollActiveDelivery(voice: VoiceNavigator) async {
         guard let id = activeDelivery?.id.uuidString else { return }
+        var pollFailures = 0
         while !Task.isCancelled {
             guard let remote = await GiroBackendService.shared.fetchStoreDelivery(deliveryId: id) else {
+                pollFailures += 1
+                if pollFailures >= 4 { dispatchError = "Sem resposta do servidor; confira a conexao da loja." }
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 continue
             }
+            pollFailures = 0
+            dispatchError = nil
             let record = Self.record(from: remote)
             activeDelivery = record
             if remote.status != "searching" {

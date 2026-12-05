@@ -375,10 +375,11 @@ final class GiroBackendService {
         } catch { return [] }
     }
 
-    func createStoreDelivery(clientName: String, clientWhatsapp: String, dropoffAddr: String, payment: String, dropoffCoordinate: CLLocationCoordinate2D? = nil) async -> GiroRideOfferDTO? {
+    func createStoreDelivery(clientName: String, clientWhatsapp: String, dropoffAddr: String, payment: String, pickupCoordinate: CLLocationCoordinate2D, dropoffCoordinate: CLLocationCoordinate2D? = nil) async -> GiroRideOfferDTO? {
         var payload: [String: Any] = [
             "clientName": clientName, "clientWhatsapp": clientWhatsapp,
-            "dropoffAddr": dropoffAddr, "payment": payment
+            "dropoffAddr": dropoffAddr, "payment": payment,
+            "pickup": [pickupCoordinate.longitude, pickupCoordinate.latitude]
         ]
         if let dropoffCoordinate { payload["dropoff"] = [dropoffCoordinate.longitude, dropoffCoordinate.latitude] }
         guard let (data, status) = await postJSON(path: "api/store/deliveries", payload: payload),

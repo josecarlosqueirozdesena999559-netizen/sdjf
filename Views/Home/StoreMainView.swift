@@ -76,7 +76,8 @@ struct StoreMainView: View {
             }
         }
         .background(GiroColors.background.ignoresSafeArea())
-        .task { await storeVM.refreshFromServer() }
+        .task { permissions.startDriverTracking(); await storeVM.refreshFromServer() }
+        .onDisappear { permissions.stopDriverTracking() }
     }
 
     private var activeRouteCoordinate: CLLocationCoordinate2D? {
@@ -219,6 +220,7 @@ struct StoreMainView: View {
             storeComposeField(icon: "person.fill", placeholder: "Nome da cliente", text: $storeVM.clientName)
             storeComposeField(icon: "phone.fill", placeholder: "WhatsApp da cliente", text: $storeVM.clientWhatsapp, keyboard: .phonePad)
             storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endereço da cliente", text: Binding(get: { storeVM.dropoffAddress }, set: { storeVM.updateDropoffAddress($0) }))
+            if let dispatchError = storeVM.dispatchError { Text(dispatchError).font(.giro(12, weight: .semibold)).foregroundStyle(GiroColors.danger) }
             if !storeVM.addressSuggestions.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(storeVM.addressSuggestions) { address in
@@ -254,7 +256,7 @@ struct StoreMainView: View {
                 isDisabled: storeVM.clientName.trimmingCharacters(in: .whitespaces).isEmpty ||
                     storeVM.dropoffAddress.trimmingCharacters(in: .whitespaces).isEmpty
             ) {
-                storeVM.callCyclist(voice: voiceNavigator)
+                storeVM.callCyclist(voice: voiceNavigator, pickupCoordinate: permissions.userCoordinate)
             }
         }
     }
@@ -294,6 +296,7 @@ struct StoreMainView: View {
                 .foregroundStyle(GiroColors.textPrimary)
 
             Text("Enviando corrida para as bikes mais próximas da sua loja.")
+            if let dispatchError = storeVM.dispatchError { Text(dispatchError).font(.giro(12, weight: .semibold)).foregroundStyle(GiroColors.danger) }
                 .font(.giro(13.5, weight: .regular))
                 .foregroundStyle(GiroColors.textSecondary)
 

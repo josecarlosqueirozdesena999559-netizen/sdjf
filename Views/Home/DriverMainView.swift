@@ -200,8 +200,13 @@ struct DriverMainView: View {
         pollTask = Task { @MainActor in
             var tick = 0
             while isOnline, !Task.isCancelled {
-                let lat = permissions.userCoordinate?.latitude ?? -6.0462
-                let lng = permissions.userCoordinate?.longitude ?? -38.4586
+                guard let currentLocation = permissions.userCoordinate else {
+                    rideError = "Aguardando a localizacao GPS do ciclista."
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    continue
+                }
+                let lat = currentLocation.latitude
+                let lng = currentLocation.longitude
 
                 if tick % 8 == 0 {
                     let confirmed = await GiroBackendService.shared.setDriverOnline(
@@ -221,8 +226,8 @@ struct DriverMainView: View {
                 if activeRide == nil,
                    let offer = await GiroBackendService.shared.pollRideOffer(
                        driverId: driverId,
-                       lat: permissions.userCoordinate?.latitude,
-                       lng: permissions.userCoordinate?.longitude
+                       lat: currentLocation.latitude,
+                       lng: currentLocation.longitude
                    ) {
                     if incomingOffer?.deliveryId != offer.deliveryId {
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
