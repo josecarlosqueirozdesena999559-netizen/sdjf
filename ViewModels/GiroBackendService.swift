@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import CoreLocation
+import Security
 
 struct GiroRideOfferDTO: Decodable, Identifiable, Equatable {
     let deliveryId: String
@@ -66,7 +67,36 @@ final class GiroBackendService {
     static let shared = GiroBackendService()
 
     private let session: URLSession
-    private var authToken: String?
+    private let tokenService = "com.giro.backend-session"
+
+    private var accessToken: String? {
+        get {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: tokenService,
+                kSecAttrAccount as String: "access-token",
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne
+            ]
+            var item: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+                  let data = item as? Data else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+        set {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: tokenService,
+                kSecAttrAccount as String: "access-token"
+            ]
+            SecItemDelete(query as CFDictionary)
+            guard let value = newValue, let data = value.data(using: .utf8) else { return }
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(item as CFDictionary, nil)
+        }
+    }
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -142,7 +172,7 @@ final class GiroBackendService {
                     let user: GiroBackendUserDTO
                 }
                 if let decoded = try? JSONDecoder().decode(RegisterResponse.self, from: data) {
-                    authToken = decoded.token
+                    accessToken = decoded.token
                     return .synced(decoded.user)
                 }
                 return .offlineOrUnconfigured
@@ -232,7 +262,7 @@ final class GiroBackendService {
                 let user: GiroBackendUserDTO
             }
             guard let decoded = try? JSONDecoder().decode(LoginResponse.self, from: data) else { return nil }
-            authToken = decoded.token
+            accessToken = decoded.token
             return decoded.user
         } catch {
             return nil
@@ -284,6 +314,9 @@ final class GiroBackendService {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
+        if let token = accessToken {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
 
         do {
             let (data, response) = try await session.data(for: request)
@@ -443,11 +476,11 @@ final class GiroBackendService {
         }
     }
 
-    func logout() { authToken = nil }
+    func logout() { accessToken = nil }
 
     private func addAuthorization(to request: inout URLRequest) {
-        if let authToken, !authToken.isEmpty {
-            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        if let accessToken, !accessToken.isEmpty {
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
         }
     }
 }

@@ -137,6 +137,9 @@ struct DriverMainView: View {
                 permissions.startDriverTracking()
                 startDriverDispatchLoop()
             } else {
+                Task {
+                    await GiroBackendService.shared.setDriverOffline(driverId: driverDispatchId)
+                }
                 permissions.stopDriverTracking()
                 stopDriverDispatchLoop()
                 permissions.clearDriverOnlineNotifications()
@@ -201,13 +204,18 @@ struct DriverMainView: View {
                 let lng = permissions.userCoordinate?.longitude ?? -38.4586
 
                 if tick % 8 == 0 {
-                    await GiroBackendService.shared.setDriverOnline(
+                    let confirmed = await GiroBackendService.shared.setDriverOnline(
                         driverId: driverId,
                         name: name,
                         bikeModel: bikeModel,
                         lat: lat,
                         lng: lng
                     )
+                    if confirmed {
+                        if rideError?.hasPrefix("Não foi possível confirmar") == true { rideError = nil }
+                    } else {
+                        rideError = "Não foi possível confirmar seu status online no servidor. Entre novamente e tente ficar disponível."
+                    }
                 }
 
                 if activeRide == nil,
@@ -692,6 +700,20 @@ struct DriverMainView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 14)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if isOnline, incomingOffer == nil, activeRide == nil, let rideError {
+                Text(rideError)
+                    .font(.giro(12, weight: .semibold))
+                    .foregroundStyle(GiroColors.danger)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .background(Color(hex: 0x0E110E).opacity(0.96))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
             }
         }
     }
