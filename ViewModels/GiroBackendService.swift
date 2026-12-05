@@ -85,7 +85,7 @@ final class GiroBackendService {
         #if targetEnvironment(simulator)
         return URL(string: "http://localhost:3081")
         #else
-        return URL(string: "https://critical-cope-conversation-locate.trycloudflare.com")
+        return URL(string: "https://api.giroentregas.online")
         #endif
     }
 

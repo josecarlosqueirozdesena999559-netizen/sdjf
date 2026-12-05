@@ -1,0 +1,7 @@
+tunnel: c2fa7ec0-f601-4e01-ac88-182f7b813775
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  - hostname: api.giroentregas.online
+    service: http://giro-api:3080
+  - service: http_status:404

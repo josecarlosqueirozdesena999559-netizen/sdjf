@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: giro_user
       POSTGRES_PASSWORD: giro_secure_pg_2026
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - giro_pgdata:/var/lib/postgresql/data
       - ./backend/db/init:/docker-entrypoint-initdb.d:ro
@@ -15,13 +15,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+    init: true
     restart: unless-stopped
 
   giro-redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6381:6379"
+      - "127.0.0.1:6381:6379"
     volumes:
       - giro_redisdata:/data
     healthcheck:
@@ -29,6 +30,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+    init: true
     restart: unless-stopped
 
   giro-api:
@@ -38,19 +40,39 @@ services:
     env_file:
       - ./backend/.env
     ports:
-      - "3081:3080"
+      - "127.0.0.1:3081:3080"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 20s
+    init: true
     depends_on:
       giro-db:
         condition: service_healthy
       giro-redis:
         condition: service_healthy
     restart: unless-stopped
+
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --retries 10 --config /etc/cloudflared/config.yml run
+    volumes:
+      - ./cloudflared/config.yml:/etc/cloudflared/config.yml:ro
+      - ${CLOUDFLARED_CREDENTIALS:?Configure CLOUDFLARED_CREDENTIALS no arquivo .env}:/etc/cloudflared/credentials.json:ro
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      giro-api:
+        condition: service_healthy
 
 volumes:
   giro_pgdata:

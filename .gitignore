@@ -6,4 +6,7 @@ xcuserdata/
 
 backend/.env
 .env
+.env.*
+!.env.example
+/cloudflared/*.json
 /artifacts/android/*.apk
