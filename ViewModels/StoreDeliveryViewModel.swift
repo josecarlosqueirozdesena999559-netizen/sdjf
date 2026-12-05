@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreLocation
 
 enum StoreDeliveryPhase: Equatable {
     case idle
@@ -46,7 +47,8 @@ final class StoreDeliveryViewModel: ObservableObject {
     @Published var clientName: String = ""
     @Published var clientWhatsapp: String = ""
     @Published var dropoffAddress: String = ""
-    @Published var addressSuggestions: [String] = []
+    @Published var addressSuggestions: [GiroAddressSuggestion] = []
+    private var selectedDropoffCoordinate: CLLocationCoordinate2D?
     private var addressSuggestionTask: Task<Void, Never>?
     @Published var paymentMethod: String = "Pix"
 
@@ -92,6 +94,7 @@ final class StoreDeliveryViewModel: ObservableObject {
 
     func updateDropoffAddress(_ value: String) {
         dropoffAddress = value
+        selectedDropoffCoordinate = nil
         addressSuggestionTask?.cancel()
         let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 4 else { addressSuggestions = []; return }
@@ -104,10 +107,11 @@ final class StoreDeliveryViewModel: ObservableObject {
         }
     }
 
-    func selectDropoffAddress(_ value: String) {
+    func selectDropoffAddress(_ value: GiroAddressSuggestion) {
         addressSuggestionTask?.cancel()
         addressSuggestions = []
-        dropoffAddress = value
+        dropoffAddress = value.label
+        selectedDropoffCoordinate = value.coordinate
     }
 
     func callCyclist(voice: VoiceNavigator) {
@@ -120,7 +124,8 @@ final class StoreDeliveryViewModel: ObservableObject {
         lifecycleTask = Task {
             guard let offer = await GiroBackendService.shared.createStoreDelivery(
                 clientName: cleanClient, clientWhatsapp: clientWhatsapp.filter(\.isNumber),
-                dropoffAddr: cleanAddress, payment: paymentMethod
+                dropoffAddr: cleanAddress, payment: paymentMethod,
+                dropoffCoordinate: selectedDropoffCoordinate
             ) else {
                 phase = .composing
                 return

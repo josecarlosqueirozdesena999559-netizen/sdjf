@@ -225,11 +225,11 @@ struct StoreMainView: View {
             storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endere?o da cliente", text: Binding(get: { storeVM.dropoffAddress }, set: { storeVM.updateDropoffAddress($0) }))
             if !storeVM.addressSuggestions.isEmpty {
                 VStack(spacing: 0) {
-                    ForEach(storeVM.addressSuggestions, id: \.self) { address in
+                    ForEach(storeVM.addressSuggestions) { address in
                         Button { storeVM.selectDropoffAddress(address) } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "mappin.circle.fill").foregroundStyle(GiroColors.accent)
-                                Text(address).font(.giro(13, weight: .medium)).foregroundStyle(GiroColors.textPrimary).multilineTextAlignment(.leading)
+                                Text(address.label).font(.giro(13, weight: .medium)).foregroundStyle(GiroColors.textPrimary).multilineTextAlignment(.leading)
                                 Spacer(minLength: 0)
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         }.buttonStyle(.plain)

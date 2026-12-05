@@ -3,6 +3,14 @@ import UIKit
 import CoreLocation
 import Security
 
+struct GiroAddressSuggestion: Identifiable, Equatable {
+    let label: String
+    let lat: Double
+    let lng: Double
+    var id: String { label }
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lng) }
+}
+
 struct GiroRideOfferDTO: Decodable, Identifiable, Equatable {
     let deliveryId: String
     let code: String?
@@ -349,7 +357,7 @@ final class GiroBackendService {
         )
     }
 
-    func suggestAddresses(_ query: String) async -> [String] {
+    func suggestAddresses(_ query: String) async -> [GiroAddressSuggestion] {
         guard let base = baseURL, var components = URLComponents(url: base.appendingPathComponent("api/address/suggestions"), resolvingAgainstBaseURL: false) else { return [] }
         components.queryItems = [URLQueryItem(name: "q", value: query)]
         guard let url = components.url else { return [] }
@@ -358,15 +366,21 @@ final class GiroBackendService {
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let rows = root["suggestions"] as? [[String: Any]] else { return [] }
-            return rows.compactMap { $0["label"] as? String }
+            return rows.compactMap { row in
+                guard let label = row["label"] as? String,
+                      let lat = row["lat"] as? Double,
+                      let lng = row["lng"] as? Double else { return nil }
+                return GiroAddressSuggestion(label: label, lat: lat, lng: lng)
+            }
         } catch { return [] }
     }
 
-    func createStoreDelivery(clientName: String, clientWhatsapp: String, dropoffAddr: String, payment: String) async -> GiroRideOfferDTO? {
+    func createStoreDelivery(clientName: String, clientWhatsapp: String, dropoffAddr: String, payment: String, dropoffCoordinate: CLLocationCoordinate2D? = nil) async -> GiroRideOfferDTO? {
         let payload: [String: Any] = [
             "clientName": clientName, "clientWhatsapp": clientWhatsapp,
             "dropoffAddr": dropoffAddr, "payment": payment
         ]
+        if let dropoffCoordinate { payload["dropoff"] = [dropoffCoordinate.longitude, dropoffCoordinate.latitude] }
         guard let (data, status) = await postJSON(path: "api/store/deliveries", payload: payload),
               (200...299).contains(status),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
