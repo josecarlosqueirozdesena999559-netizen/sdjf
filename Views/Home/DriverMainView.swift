@@ -228,14 +228,12 @@ struct DriverMainView: View {
                         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
                             incomingOffer = offer
                         }
-                        if scenePhase != .active {
-                            permissions.scheduleIncomingRideAlert(
-                                storeName: offer.storeName,
-                                fareText: formatCurrency(offer.value),
-                                distanceText: "\(String(format: "%.1f", offer.km)) km",
-                                delaySeconds: 1
-                            )
-                        }
+                        permissions.scheduleIncomingRideAlert(
+                            storeName: offer.storeName,
+                            fareText: formatCurrency(offer.value),
+                            distanceText: "\(String(format: "%.1f", offer.km)) km",
+                            delaySeconds: 0.5
+                        )
                         permissions.startRideAlertSound()
                         voiceNavigator.speak("Nova corrida de \(offer.storeName). Valor \(formatCurrency(offer.value)).")
                     }

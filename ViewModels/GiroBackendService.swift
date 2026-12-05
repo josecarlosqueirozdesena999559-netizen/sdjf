@@ -349,6 +349,19 @@ final class GiroBackendService {
         )
     }
 
+    func suggestAddresses(_ query: String) async -> [String] {
+        guard let base = baseURL, var components = URLComponents(url: base.appendingPathComponent("api/address/suggestions"), resolvingAgainstBaseURL: false) else { return [] }
+        components.queryItems = [URLQueryItem(name: "q", value: query)]
+        guard let url = components.url else { return [] }
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = root["suggestions"] as? [[String: Any]] else { return [] }
+            return rows.compactMap { $0["label"] as? String }
+        } catch { return [] }
+    }
+
     func createStoreDelivery(clientName: String, clientWhatsapp: String, dropoffAddr: String, payment: String) async -> GiroRideOfferDTO? {
         let payload: [String: Any] = [
             "clientName": clientName, "clientWhatsapp": clientWhatsapp,

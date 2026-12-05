@@ -138,6 +138,9 @@ final class PermissionsManager: NSObject, ObservableObject {
     // Repeating alert tone + haptic vibration until driver accepts or declines
     func startRideAlertSound() {
         stopRideAlertSound()
+        let audioSession = AVAudioSession.sharedInstance()
+        try? audioSession.setCategory(.playback, mode: .default, options: [.duckOthers])
+        try? audioSession.setActive(true)
         isRingingRideAlert = true
         playSingleAlertPulse()
 
@@ -153,6 +156,7 @@ final class PermissionsManager: NSObject, ObservableObject {
         isRingingRideAlert = false
         alertSoundTimer?.invalidate()
         alertSoundTimer = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func playSingleAlertPulse() {

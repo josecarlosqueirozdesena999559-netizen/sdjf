@@ -46,6 +46,8 @@ final class StoreDeliveryViewModel: ObservableObject {
     @Published var clientName: String = ""
     @Published var clientWhatsapp: String = ""
     @Published var dropoffAddress: String = ""
+    @Published var addressSuggestions: [String] = []
+    private var addressSuggestionTask: Task<Void, Never>?
     @Published var paymentMethod: String = "Pix"
 
     // Active delivery tracking
@@ -86,6 +88,26 @@ final class StoreDeliveryViewModel: ObservableObject {
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
             phase = .idle
         }
+    }
+
+    func updateDropoffAddress(_ value: String) {
+        dropoffAddress = value
+        addressSuggestionTask?.cancel()
+        let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard query.count >= 4 else { addressSuggestions = []; return }
+        addressSuggestionTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            let values = await GiroBackendService.shared.suggestAddresses(query)
+            guard !Task.isCancelled else { return }
+            self?.addressSuggestions = values
+        }
+    }
+
+    func selectDropoffAddress(_ value: String) {
+        addressSuggestionTask?.cancel()
+        addressSuggestions = []
+        dropoffAddress = value
     }
 
     func callCyclist(voice: VoiceNavigator) {

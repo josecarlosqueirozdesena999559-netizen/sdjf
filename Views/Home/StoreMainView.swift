@@ -222,7 +222,21 @@ struct StoreMainView: View {
 
             storeComposeField(icon: "person.fill", placeholder: "Nome da cliente", text: $storeVM.clientName)
             storeComposeField(icon: "phone.fill", placeholder: "WhatsApp da cliente", text: $storeVM.clientWhatsapp, keyboard: .phonePad)
-            storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endereço da cliente", text: $storeVM.dropoffAddress)
+            storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endere?o da cliente", text: Binding(get: { storeVM.dropoffAddress }, set: { storeVM.updateDropoffAddress($0) }))
+            if !storeVM.addressSuggestions.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(storeVM.addressSuggestions, id: \.self) { address in
+                        Button { storeVM.selectDropoffAddress(address) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "mappin.circle.fill").foregroundStyle(GiroColors.accent)
+                                Text(address).font(.giro(13, weight: .medium)).foregroundStyle(GiroColors.textPrimary).multilineTextAlignment(.leading)
+                                Spacer(minLength: 0)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        }.buttonStyle(.plain)
+                        if address != storeVM.addressSuggestions.last { Divider().overlay(GiroColors.textSecondary.opacity(0.16)) }
+                    }
+                }.background(GiroColors.surface).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
 
             HStack(spacing: 16) {
                 ForEach(["Pix", "Dinheiro"], id: \.self) { method in
