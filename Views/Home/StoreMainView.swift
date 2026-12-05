@@ -222,7 +222,7 @@ struct StoreMainView: View {
 
             storeComposeField(icon: "person.fill", placeholder: "Nome da cliente", text: $storeVM.clientName)
             storeComposeField(icon: "phone.fill", placeholder: "WhatsApp da cliente", text: $storeVM.clientWhatsapp, keyboard: .phonePad)
-            storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endere?o da cliente", text: Binding(get: { storeVM.dropoffAddress }, set: { storeVM.updateDropoffAddress($0) }))
+            storeComposeField(icon: "mappin.and.ellipse", placeholder: "Endereço da cliente", text: Binding(get: { storeVM.dropoffAddress }, set: { storeVM.updateDropoffAddress($0) }))
             if !storeVM.addressSuggestions.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(storeVM.addressSuggestions) { address in

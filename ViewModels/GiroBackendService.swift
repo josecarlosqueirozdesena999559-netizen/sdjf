@@ -376,7 +376,7 @@ final class GiroBackendService {
     }
 
     func createStoreDelivery(clientName: String, clientWhatsapp: String, dropoffAddr: String, payment: String, dropoffCoordinate: CLLocationCoordinate2D? = nil) async -> GiroRideOfferDTO? {
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "clientName": clientName, "clientWhatsapp": clientWhatsapp,
             "dropoffAddr": dropoffAddr, "payment": payment
         ]

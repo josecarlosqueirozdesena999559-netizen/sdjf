@@ -3,6 +3,7 @@ import CoreLocation
 import UserNotifications
 import Combine
 import AudioToolbox
+import AVFoundation
 import UIKit
 
 @MainActor
