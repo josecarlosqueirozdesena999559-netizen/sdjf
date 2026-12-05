@@ -79,20 +79,16 @@ struct StoreMainView: View {
         .task { await storeVM.refreshFromServer() }
     }
 
-    private var activeRouteQuery: String? {
+    private var activeRouteCoordinate: CLLocationCoordinate2D? {
         guard storeVM.phase != .idle && storeVM.phase != .delivered else { return nil }
-        if let activeAddr = storeVM.activeDelivery?.address, !activeAddr.isEmpty {
-            return activeAddr
-        }
-        let typed = storeVM.dropoffAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        return typed.count >= 4 ? typed : nil
+        return storeVM.selectedDropoffCoordinate
     }
 
     private var storeMapTab: some View {
         ZStack(alignment: .bottom) {
             GiroMapboxView(
                 coordinate: permissions.userCoordinate,
-                destinationQuery: activeRouteQuery,
+                destinationCoordinate: activeRouteCoordinate,
                 interactive: true,
                 isSearching: storeVM.phase == .searching
             )

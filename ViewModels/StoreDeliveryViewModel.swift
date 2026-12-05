@@ -48,7 +48,7 @@ final class StoreDeliveryViewModel: ObservableObject {
     @Published var clientWhatsapp: String = ""
     @Published var dropoffAddress: String = ""
     @Published var addressSuggestions: [GiroAddressSuggestion] = []
-    private var selectedDropoffCoordinate: CLLocationCoordinate2D?
+    var selectedDropoffCoordinate: CLLocationCoordinate2D?
     private var addressSuggestionTask: Task<Void, Never>?
     @Published var paymentMethod: String = "Pix"
 
@@ -130,6 +130,7 @@ final class StoreDeliveryViewModel: ObservableObject {
                 phase = .composing
                 return
             }
+            selectedDropoffCoordinate = offer.dropoffCoordinate ?? selectedDropoffCoordinate
             let record = Self.record(from: offer)
             activeDelivery = record
             didRateActiveRider = false
